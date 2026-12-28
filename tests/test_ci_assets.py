@@ -675,17 +675,21 @@ def test_changed_areas_classifier() -> None:
 
     ci_wf = yaml.safe_load((GH_WORKFLOWS / "ci.yml").read_text())
     validate_wf = yaml.safe_load((GH_WORKFLOWS / "validate.yml").read_text())
-    for wf, jobs in (
-        (ci_wf, ("ruff", "python", "python-agent", "frontend")),
-        (validate_wf, ("hassfest", "hacs")),
+    for name, wf, jobs in (
+        ("ci.yml", ci_wf, ("ruff", "python", "python-agent", "frontend")),
+        ("validate.yml", validate_wf, ("hassfest", "hacs")),
     ):
         assert "changes" in wf["jobs"]
+        raw = (GH_WORKFLOWS / name).read_text()
+        assert "types: [opened, synchronize, reopened, ready_for_review]" in raw
+        for job, cfg in wf["jobs"].items():
+            # Draft PRs skip every job; ready_for_review re-triggers.
+            assert cfg["if"] == "github.event.pull_request.draft != true", job
         for job in jobs:
             cfg = wf["jobs"][job]
             assert cfg["needs"] == "changes"
-            # Job-level `if` skips the whole job, so required matrix checks
-            # never report; guard every step instead and keep the job green.
-            assert "if" not in cfg
+            # Path skipping is step-level, so required matrix checks still
+            # report success; the only job-level `if` is the draft guard.
             assert any(
                 str(step.get("if", "")).startswith("needs.changes.outputs.")
                 for step in cfg["steps"]

@@ -13,7 +13,9 @@ Pipelines live in `.github/workflows/` and run on GitHub-hosted runners. The def
 
 `scripts/check-version.sh` gates releases: the git tag, `client/jolt_agent/__init__.py.__version__`, and `custom_components/jolt/manifest.json` version must match.
 
-`ci.yml` and `validate.yml` first resolve the changed paths (`scripts/changed-areas.sh`): integration, agent, frontend, lint, and Marketplace (`hassfest`/`hacs`) steps run only when their area changed. The jobs themselves stay green with skipped steps (job-level `if:` would leave required status checks unreported). Scheduled and manual dispatches run every job; a docs-only push reports green with only the classifier executing.
+`ci.yml` and `validate.yml` first resolve the changed paths (`scripts/changed-areas.sh`): integration, agent, frontend, lint, and Marketplace (`hassfest`/`hacs`) steps run only when their area changed. The jobs themselves stay green with skipped steps (job-level path `if:` would leave required status checks unreported). Scheduled and manual dispatches run every job; a docs-only push reports green with only the classifier executing.
+
+Draft pull requests skip `ci.yml` and `validate.yml` jobs (`github.event.pull_request.draft`); `ready_for_review` is an explicit trigger type, so marking a PR ready re-runs the checks.
 
 ## Release assets
 

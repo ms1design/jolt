@@ -12,6 +12,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "0 7 * * 1" # weekly, Monday
   workflow_dispatch:
@@ -20,6 +21,7 @@ permissions: {}
 
 jobs:
   changes:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -52,6 +54,7 @@ jobs:
           bash scripts/changed-areas.sh <<<"$files" >> "$GITHUB_OUTPUT"
 
   hassfest:
+    if: github.event.pull_request.draft != true
     needs: changes
     runs-on: ubuntu-latest
     steps:
@@ -63,6 +66,7 @@ jobs:
         if: needs.changes.outputs.marketplace == 'true'
 
   hacs:
+    if: github.event.pull_request.draft != true
     needs: changes
     runs-on: ubuntu-latest
     steps:

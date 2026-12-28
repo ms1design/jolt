@@ -8,12 +8,14 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions: {}
 
 jobs:
   changes:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -49,6 +51,7 @@ jobs:
           bash scripts/changed-areas.sh <<<"$files" >> "$GITHUB_OUTPUT"
 
   ruff:
+    if: github.event.pull_request.draft != true
     needs: changes
     runs-on: ubuntu-latest
     steps:
@@ -71,6 +74,7 @@ jobs:
         run: python scripts/check-translations.py
 
   python:
+    if: github.event.pull_request.draft != true
     needs: changes
     runs-on: ubuntu-latest
     strategy:
@@ -102,6 +106,7 @@ jobs:
         run: .venv/bin/mypy
 
   python-agent:
+    if: github.event.pull_request.draft != true
     needs: changes
     runs-on: ubuntu-latest
     strategy:
@@ -137,6 +142,7 @@ jobs:
         run: ../.venv/bin/python -m mypy jolt_agent
 
   frontend:
+    if: github.event.pull_request.draft != true
     needs: changes
     runs-on: ubuntu-latest
     steps:

@@ -157,7 +157,7 @@ if [[ -n "$AVAHI_OUT" ]]; then
     else
         printf 'skip avahi XML parse (no python3)\n'
     fi
-    for txt in "id=" "v=1" "api=8720" "board=" "fw=" "auth=token"; do
+    for txt in "id=" "v=1" "api=8720" "board=" "fw=" "auth=token" "tk="; do
         if grep -qF "<txt-record>${txt}" <<<"$AVAHI_OUT"; then
             ok "avahi TXT has '${txt}…'"
         else
@@ -195,6 +195,11 @@ if grep -q "/var/lib/jolt-agent" <<<"$SUDOERS_OUT"; then
 else
     bad "sudoers references default state dir"
 fi
+if grep -qF "/usr/bin/systemctl reload avahi-daemon" <<<"$SUDOERS_OUT"; then
+    ok "sudoers grants the exact avahi reload (tk= refresh)"
+else
+    bad "sudoers grants the exact avahi reload (tk= refresh)"
+fi
 
 # ---------------------------------------------------------------- 7. flag matrix
 
@@ -220,6 +225,11 @@ if grep -q "fw=1.2.3" <<<"$BYO"; then
     ok "--version reaches avahi TXT fw="
 else
     bad "--version reaches avahi TXT fw="
+fi
+if grep -qF "<txt-record>tk=DEADBEEF</txt-record>" <<<"$BYO"; then
+    ok "--token reaches avahi TXT tk= (zero-touch pairing)"
+else
+    bad "--token reaches avahi TXT tk= (zero-touch pairing)"
 fi
 
 UNINST="$(run_dry "$(new_prefix)" --uninstall)"

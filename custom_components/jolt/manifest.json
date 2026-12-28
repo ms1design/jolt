@@ -25,7 +25,7 @@
   "issue_tracker": "https://github.com/ms1design/jolt/issues",
   "quality_scale": "custom",
   "requirements": [],
-  "version": "0.1.5",
+  "version": "0.1.6",
   "zeroconf": [
     "_jolt._tcp.local."
   ]

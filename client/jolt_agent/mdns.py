@@ -34,7 +34,7 @@ from types import ModuleType
 from typing import Any
 
 from jolt_agent import __version__
-from jolt_agent.binaries import SYSTEMCTL_BIN
+from jolt_agent.binaries import SUDO_BIN, SYSTEMCTL_BIN
 
 MDNS_SERVICE_TYPE = "_jolt._tcp"
 MDNS_SERVICE_TYPE_FQDN = "_jolt._tcp.local."
@@ -267,7 +267,15 @@ def write_avahi_service_file(path: Path, content: str) -> bool:
     :func:`render_avahi_service`).
     """
     try:
+        existing = path.read_text(encoding="utf-8") if path.is_file() else None
+    except OSError:
+        existing = None
+    try:
         path.parent.mkdir(parents=True, exist_ok=True)
+        if existing == content:
+            if path.stat().st_mode & 0o777 != 0o644:
+                path.chmod(0o644)
+            return True
         path.write_text(content, encoding="utf-8")
         path.chmod(0o644)
     except OSError as exc:
@@ -330,11 +338,19 @@ async def avahi_active() -> bool:
     return proc.returncode == 0
 
 
-async def reload_avahi() -> None:
-    """Best-effort reload: ``systemctl reload`` or SIGHUP."""
+async def reload_avahi() -> bool:
+    """Best-effort reload via the privileged sudoers rule, then SIGHUP.
+
+    The agent runs as the unprivileged ``jolt-agent`` user, so a bare
+    ``systemctl reload avahi-daemon`` can require interactive polkit auth and
+    fail in a systemd unit. The installer's sudoers allowlist grants the
+    argument-exact reload; the direct systemctl and ``killall`` attempts stay
+    as non-systemd/root fallbacks. Returns True on a successful reload.
+    """
     # `killall` stays PATH-resolved (psmisc install location varies) as the
     # non-systemd SIGHUP fallback.
     for command in (
+        [SUDO_BIN, "-n", SYSTEMCTL_BIN, "reload", "avahi-daemon"],
         [SYSTEMCTL_BIN, "reload", "avahi-daemon"],
         ["killall", "-HUP", "avahi-daemon"],
     ):
@@ -349,8 +365,9 @@ async def reload_avahi() -> None:
         if not await _wait_for_process(proc, AVAHI_TIMEOUT):
             continue
         if proc.returncode == 0:
-            return
+            return True
     LOGGER.warning("avahi-daemon reload failed — service file takes effect on next restart")
+    return False
 
 
 # ---------------------------------------------------------------- LAN networking
@@ -501,7 +518,7 @@ class MdnsAdvertiser:
         content = self._render()
         written = await asyncio.to_thread(write_avahi_service_file, self._avahi_file, content)
         active = await avahi_active()
-        await reload_avahi()
+        reloaded = await reload_avahi()
         if not active:
             _set_health(backend="avahi", enabled=False, detail="avahi-daemon not active")
             LOGGER.warning(
@@ -509,6 +526,8 @@ class MdnsAdvertiser:
             )
         elif not written:
             _set_health(backend="avahi", enabled=False, detail="service file not writable")
+        elif not reloaded:
+            _set_health(backend="avahi", enabled=False, detail="avahi-daemon reload failed")
         else:
             _set_health(backend="avahi", enabled=True, detail="")
         # The watchdog starts UNCONDITIONALLY on

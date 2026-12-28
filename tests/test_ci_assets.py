@@ -605,6 +605,86 @@ def test_github_release_ships_agent_channel() -> None:
     assert "secrets." not in raw
 
 
+def test_changed_areas_classifier() -> None:
+    """Path-scoped CI jobs: changed paths map to the right areas."""
+    script = REPO_ROOT / "scripts" / "changed-areas.sh"
+
+    def classify(paths: str) -> dict[str, str]:
+        result = subprocess.run(
+            ["bash", str(script)],
+            input=paths,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return dict(line.split("=", 1) for line in result.stdout.splitlines())
+
+    cases = {
+        "client/jolt_agent/app.py": {
+            "integration": "false",
+            "agent": "true",
+            "frontend": "false",
+            "marketplace": "false",
+            "lint": "true",
+        },
+        "frontend/src/index.ts": {
+            "integration": "false",
+            "agent": "false",
+            "frontend": "true",
+            "marketplace": "false",
+            "lint": "false",
+        },
+        "custom_components/jolt/manifest.json": {
+            "integration": "true",
+            "agent": "false",
+            "frontend": "false",
+            "marketplace": "true",
+            "lint": "true",
+        },
+        "custom_components/jolt/www/jolt-ha-card.js": {
+            "integration": "true",
+            "agent": "false",
+            "frontend": "true",
+            "marketplace": "true",
+            "lint": "true",
+        },
+        "frontend/package.json": {
+            "integration": "true",
+            "agent": "false",
+            "frontend": "true",
+            "marketplace": "false",
+            "lint": "false",
+        },
+        "README.md": {
+            "integration": "true",
+            "agent": "false",
+            "frontend": "false",
+            "marketplace": "true",
+            "lint": "false",
+        },
+        "docs/architecture.md": {
+            "integration": "false",
+            "agent": "false",
+            "frontend": "false",
+            "marketplace": "false",
+            "lint": "false",
+        },
+    }
+    for path, expected in cases.items():
+        assert classify(path) == expected, path
+
+    ci_wf = yaml.safe_load((GH_WORKFLOWS / "ci.yml").read_text())
+    validate_wf = yaml.safe_load((GH_WORKFLOWS / "validate.yml").read_text())
+    for wf, jobs in (
+        (ci_wf, ("ruff", "python", "python-agent", "frontend")),
+        (validate_wf, ("hassfest", "hacs")),
+    ):
+        assert "changes" in wf["jobs"]
+        for job in jobs:
+            assert wf["jobs"][job]["needs"] == "changes"
+            assert wf["jobs"][job]["if"].startswith("needs.changes.outputs.")
+
+
 def test_sha256sums_format_matches_installer_grep(tmp_path) -> None:
     """The CR round-trip: the workflow's SHA256SUMS generation and the
     installer's verification grep must agree on the line format — bare

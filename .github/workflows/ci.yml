@@ -13,7 +13,44 @@ on:
 permissions: {}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      integration: ${{ steps.areas.outputs.integration }}
+      agent: ${{ steps.areas.outputs.agent }}
+      frontend: ${{ steps.areas.outputs.frontend }}
+      lint: ${{ steps.areas.outputs.lint }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Resolve changed areas
+        id: areas
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            base="$BASE_SHA"
+            if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$base"
+            fi
+            files="$(git diff --name-only "$base" "$GITHUB_SHA")"
+          elif [[ "$EVENT_NAME" == "push" && -n "$PUSH_BEFORE" \
+              && "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]] \
+              && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            files="$(git diff --name-only "$PUSH_BEFORE" "$GITHUB_SHA")"
+          else
+            files="$(git ls-files)"
+          fi
+          bash scripts/changed-areas.sh <<<"$files" >> "$GITHUB_OUTPUT"
+
   ruff:
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -27,6 +64,8 @@ jobs:
         run: python scripts/check-translations.py
 
   python:
+    needs: changes
+    if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -50,6 +89,8 @@ jobs:
         run: .venv/bin/mypy
 
   python-agent:
+    needs: changes
+    if: needs.changes.outputs.agent == 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -77,6 +118,8 @@ jobs:
         run: ../.venv/bin/python -m mypy jolt_agent
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

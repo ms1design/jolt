@@ -13,6 +13,8 @@ Pipelines live in `.github/workflows/` and run on GitHub-hosted runners. The def
 
 `scripts/check-version.sh` gates releases: the git tag, `client/jolt_agent/__init__.py.__version__`, and `custom_components/jolt/manifest.json` version must match.
 
+`ci.yml` and `validate.yml` first resolve the changed paths (`scripts/changed-areas.sh`): the integration, agent, frontend, lint, and Marketplace (`hassfest`/`hacs`) jobs run only when their area changed. Scheduled and manual dispatches run every job; a docs-only push still runs the path classifier (all product jobs skip).
+
 ## Release assets
 
 | Asset | Used by |

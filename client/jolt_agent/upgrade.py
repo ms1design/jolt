@@ -314,7 +314,10 @@ def atomic_flip(link: Path, target: Path) -> None:
     if tmp.is_symlink() or tmp.exists():
         tmp.unlink()
     tmp.symlink_to(target)
-    tmp.rename(link)
+    # os.rename (not Path.rename): atomic replace(2) on POSIX, and the
+    # module-level lookup keeps the syscall monkeypatchable on Python 3.10,
+    # where pathlib binds os.rename at import time.
+    os.rename(tmp, link)  # noqa: PTH104 — see comment above
     _fsync_dir(link.parent)
 
 

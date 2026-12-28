@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -565,6 +566,41 @@ def test_github_release_ships_agent_channel() -> None:
     raw = (GH_WORKFLOWS / "release.yml").read_text()
     wf = yaml.safe_load(raw)
     assert wf["permissions"]["contents"] == "write"
+    assert set(wf["jobs"]) == {"wheelhouse", "release"}
+    wheelhouse = wf["jobs"]["wheelhouse"]
+    matrix = wheelhouse["strategy"]["matrix"]["include"]
+    assert matrix == [
+        {"python-version": "3.10", "abi": "cp310"},
+        {"python-version": "3.12", "abi": "cp312"},
+    ]
+    wheel_steps = wheelhouse["steps"]
+    setup = [
+        step for step in wheel_steps if step.get("uses") == "actions/setup-python@v7"
+    ]
+    assert (
+        setup and setup[0]["with"]["python-version"] == "${{ matrix.python-version }}"
+    )
+    wheel_run = "\n".join(step.get("run", "") for step in wheel_steps)
+    # The wheelhouse MUST resolve under the real target interpreter. Running
+    # pip on the 3.14 runner with --python-version evaluated environment
+    # markers against 3.14 and dropped typing_extensions / async-timeout.
+    for fragment in (
+        'python -m pip download --dest "$dir" --only-binary=:all:',
+        "--platform manylinux2014_aarch64 --implementation cp",
+        "--abi \"${{ matrix.abi }}\" 'aiohttp>=3.12,<4'",
+        "python -m pip install --dry-run --ignore-installed --no-index",
+        '--platform manylinux2014_aarch64 --target "$target"',
+    ):
+        assert fragment in wheel_run, fragment
+    assert any(step.get("uses") == "actions/upload-artifact@v7" for step in wheel_steps)
+    release = wf["jobs"]["release"]
+    assert release["needs"] == "wheelhouse"
+    assert any(
+        step.get("uses") == "actions/download-artifact@v8"
+        and step.get("with", {}).get("pattern") == "wheelhouse-py*"
+        and step.get("with", {}).get("merge-multiple") is True
+        for step in release["steps"]
+    )
     run = "\n".join(
         step.get("run", "") for job in wf["jobs"].values() for step in job["steps"]
     )
@@ -575,9 +611,6 @@ def test_github_release_ships_agent_channel() -> None:
         'test -f "dist/jolt_agent-${VER}.tar.gz"',
         # offline seed: device-targeted aarch64 wheels, not host-native
         'cp "dist/jolt_agent-${VER}-py3-none-any.whl" dist/wheelhouse/',
-        "for py in 3.10 3.12; do",
-        '--platform manylinux2014_aarch64 --python-version "$py"',
-        "--implementation cp --abi \"$abi\" 'aiohttp>=3.12,<4'",
         # installer assets in the ball — released install.sh is a lone file
         "cp -a client/unit client/data release-tree/",
         "python ci/build_manifest.py",  # embedded code digest + channel hash
@@ -721,6 +754,29 @@ def test_sha256sums_format_matches_installer_grep(tmp_path) -> None:
         check = f"cd {dist} && grep ' {name}$' SHA256SUMS | sha256sum -c -"
         result = subprocess.run(["bash", "-ec", check], check=False)
         assert result.returncode == 0, name
+
+
+def test_markdown_theme_images_use_picture_for_marketplace() -> None:
+    """GitHub's ``#gh-*-mode-only`` fragments are ignored by the Marketplace
+    renderer (both images show). Its ha-markdown supports <picture> with
+    prefers-color-scheme, which also works on GitHub."""
+    docs = [REPO_ROOT / "README.md", *sorted((REPO_ROOT / "docs").glob("*.md"))]
+    picture = re.compile(
+        r'<picture>\s*<source media="\(prefers-color-scheme: dark\)" '
+        r'srcset="([^"]+)">\s*<img src="([^"]+)"',
+        re.MULTILINE,
+    )
+    pairs = 0
+    for path in docs:
+        text = path.read_text(encoding="utf-8")
+        assert "gh-light-mode-only" not in text, path
+        assert "gh-dark-mode-only" not in text, path
+        for dark, light in picture.findall(text):
+            pairs += 1
+            assert dark != light, path
+            assert "#" not in dark and "#" not in light, path
+    assert pairs == 20
+    assert "<picture>" in (REPO_ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_github_validate_marketplace_ready() -> None:

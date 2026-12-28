@@ -41,7 +41,50 @@ env:
   PROJECT_URL: https://github.com/${{ github.repository }}
 
 jobs:
+  wheelhouse:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: "3.10"
+            abi: cp310
+          - python-version: "3.12"
+            abi: cp312
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Download device wheels (Python ${{ matrix.python-version }})
+        run: |
+          dir="wheelhouse-${{ matrix.python-version }}"
+          mkdir -p "$dir"
+          # Execute under the REAL target interpreter: `pip download
+          # --python-version` validates wheel tags/Requires-Python but still
+          # evaluates environment markers against the runner's Python.
+          # With the old 3.14 host that dropped aiohttp's
+          # typing_extensions (<3.13) and async-timeout (<3.11) wheels, so
+          # the offline install failed on every target device.
+          python -m pip download --dest "$dir" --only-binary=:all: \
+            --platform manylinux2014_aarch64 --implementation cp \
+            --abi "${{ matrix.abi }}" 'aiohttp>=3.12,<4'
+          # Offline resolution guard under the same target interpreter: fail
+          # the build if any marker-conditional dependency is missing.
+          target="$(mktemp -d)"
+          python -m pip install --dry-run --ignore-installed --no-index \
+            --find-links "$dir" --only-binary=:all: \
+            --platform manylinux2014_aarch64 --target "$target" \
+            'aiohttp>=3.12,<4'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheelhouse-py${{ matrix.python-version }}
+          path: wheelhouse-${{ matrix.python-version }}
+          if-no-files-found: error
+
   release:
+    needs: wheelhouse
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -75,6 +118,12 @@ jobs:
           gh release download latest --pattern 'agent-manifest.json' --dir dist 2>/dev/null \
             || echo "no previous aggregate — starting a fresh channel doc"
 
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheelhouse-py*
+          path: dist/wheelhouse
+          merge-multiple: true
+
       - name: Package the agent
         run: |
           VER="${GITHUB_REF_NAME#v}"
@@ -88,18 +137,10 @@ jobs:
           # tar czf would silently clobber it
           test -f "dist/jolt_agent-${VER}.tar.gz"
           # offline wheelhouse for the agent self-upgrade: the pure
-          # jolt-agent wheel + dependencies for the DEVICE targets (aarch64
-          # Linux, Python 3.10 JetPack 6 / 3.12 DGOS 7.x). A host-native
-          # `pip wheel` would bake cp314/x86_64 wheels that a device venv
-          # cannot install with --no-index.
-          mkdir -p dist/wheelhouse
+          # jolt-agent wheel + the device wheels resolved by the wheelhouse
+          # matrix job (aarch64 Linux, Python 3.10 JetPack 6 / 3.12 DGOS
+          # 7.x) under each REAL target interpreter.
           cp "dist/jolt_agent-${VER}-py3-none-any.whl" dist/wheelhouse/
-          for py in 3.10 3.12; do
-            abi="cp${py//./}"
-            python -m pip download --dest dist/wheelhouse --only-binary=:all: \
-              --platform manylinux2014_aarch64 --python-version "$py" \
-              --implementation cp --abi "$abi" 'aiohttp>=3.12,<4'
-          done
           # release tree + manifests + tarball: embedded manifest.json
           # carries the code digest (byte-identical to
           # jolt_agent.upgrade.code_digest); the channel manifest's sha256

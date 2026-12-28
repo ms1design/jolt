@@ -87,9 +87,19 @@ jobs:
           # if hatchling ever normalized the sdist to the same string this
           # tar czf would silently clobber it
           test -f "dist/jolt_agent-${VER}.tar.gz"
-          # offline wheelhouse for the agent self-upgrade: jolt-agent wheel
-          # + every dependency, pip-installable with --no-index --find-links
-          python -m pip wheel -w dist/wheelhouse ./client
+          # offline wheelhouse for the agent self-upgrade: the pure
+          # jolt-agent wheel + dependencies for the DEVICE targets (aarch64
+          # Linux, Python 3.10 JetPack 6 / 3.12 DGOS 7.x). A host-native
+          # `pip wheel` would bake cp314/x86_64 wheels that a device venv
+          # cannot install with --no-index.
+          mkdir -p dist/wheelhouse
+          cp "dist/jolt_agent-${VER}-py3-none-any.whl" dist/wheelhouse/
+          for py in 3.10 3.12; do
+            abi="cp${py//./}"
+            python -m pip download --dest dist/wheelhouse --only-binary=:all: \
+              --platform manylinux2014_aarch64 --python-version "$py" \
+              --implementation cp --abi "$abi" 'aiohttp>=3.12,<4'
+          done
           # release tree + manifests + tarball: embedded manifest.json
           # carries the code digest (byte-identical to
           # jolt_agent.upgrade.code_digest); the channel manifest's sha256

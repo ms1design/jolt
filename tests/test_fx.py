@@ -9,6 +9,7 @@ stale-keep, precedence — runs for real.
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import aiohttp
@@ -145,7 +146,7 @@ async def test_ecb_offline_keeps_stale_then_backs_off(
     assert stale is not None
     # Force the cache stale and break the feed: the stale rate keeps
     # serving and the next attempt backs off.
-    resolver._fetched_at = 0.0  # noqa: SLF001 — test probe
+    resolver._fetched_at = time.monotonic() - 90000.0  # noqa: SLF001 — test probe
     transport.error = aiohttp.ClientConnectionError()
     kept = await resolver.resolve("PLN")
     assert kept == stale

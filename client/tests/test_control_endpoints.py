@@ -669,12 +669,19 @@ async def test_gpu_clock_bad_payloads_answer_400(
 
 
 async def test_status_stats_serves_gpu_clock_mhz(
-    config: AgentConfig, token: str, auth_headers: dict[str, str]
+    config: AgentConfig,
+    token: str,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The pending-confirm read-back: ``stats.gpu_clock_mhz`` rides the status
     payload — int ceiling once applied, null when the GPU stands at its
     default (never an absent key: the integration distinguishes null from
     unknown)."""
+    uptime_file = tmp_path / "uptime"
+    uptime_file.write_text("100.0 0.0\n", encoding="ascii")
+    monkeypatch.setattr("jolt_agent.control.BOOT_UPTIME_PATH", str(uptime_file))
     state = config.state_dir / "gpu_clock.json"
     state.parent.mkdir(parents=True, exist_ok=True)
     # ``applied_uptime`` in the past: the startup boot hook takes its

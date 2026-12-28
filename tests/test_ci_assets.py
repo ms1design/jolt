@@ -821,6 +821,62 @@ def test_github_validate_marketplace_ready() -> None:
     )
 
 
+def test_brand_images_have_no_redundant_fallbacks() -> None:
+    """Hassfest warns when a brand image duplicates a fallback it would use
+    anyway, and the hacs/default catalog check fails on brand warnings."""
+    brand = REPO_ROOT / "custom_components" / "jolt" / "brand"
+    allowed = {
+        "icon.png",
+        "logo.png",
+        "icon@2x.png",
+        "logo@2x.png",
+        "dark_icon.png",
+        "dark_logo.png",
+        "dark_icon@2x.png",
+        "dark_logo@2x.png",
+    }
+    fallbacks = {
+        "logo.png": ["icon.png"],
+        "icon@2x.png": ["icon.png"],
+        "logo@2x.png": ["logo.png", "icon.png"],
+        "dark_icon.png": ["icon.png"],
+        "dark_logo.png": ["dark_icon.png", "logo.png", "icon.png"],
+        "dark_icon@2x.png": ["icon@2x.png", "icon.png"],
+        "dark_logo@2x.png": ["dark_icon@2x.png", "logo@2x.png", "logo.png", "icon.png"],
+    }
+
+    def served(images: dict[str, Path], image: str) -> Path | None:
+        return next(
+            (
+                images[name]
+                for name in (image, *fallbacks.get(image, ()))
+                if name in images
+            ),
+            None,
+        )
+
+    images = {path.name: path for path in brand.iterdir() if path.is_file()}
+    assert set(images) <= allowed
+    for image in sorted(images.keys() & allowed):
+        fallback = next(
+            (name for name in fallbacks.get(image, ()) if name in images), None
+        )
+        if (
+            fallback is None
+            or images[fallback].read_bytes() != images[image].read_bytes()
+        ):
+            continue
+        if image.replace(".png", "@2x.png") in images:
+            continue
+        remaining = {name: path for name, path in images.items() if name != image}
+        assert all(
+            (before := served(images, other)) is None
+            or (after := served(remaining, other)) is None
+            or before.read_bytes() == after.read_bytes()
+            for other in sorted(allowed)
+        ), f"redundant brand image duplicate: {image}"
+
+
 def test_repo_publication_readiness() -> None:
     """The community layer a Marketplace review (and any user) sees: one
     identity everywhere — ``ms1design/jolt`` in manifest/const/README badges,

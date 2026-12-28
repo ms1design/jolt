@@ -64,7 +64,13 @@ LEGACY_HELPER_DST="/usr/local/sbin/${LEGACY_SERVICE_NAME}-drop-caches"
 
 # ---------------------------------------------------------------- globals
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# curl-pipe-bash has no script path (BASH_SOURCE is empty); keep the local
+# checkout lookup only when there is a real directory.
+if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
+    SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+else
+    SCRIPT_DIR=""
+fi
 
 BASE_URL="${JOLT_AGENT_BASE_URL:-$DEFAULT_BASE_URL}"
 ROOT_PREFIX="${JOLT_AGENT_ROOT:-}"
@@ -207,7 +213,7 @@ print(board)
 # release tarball (the curl-pipe-bash flow has no client/ tree next to it).
 asset_src() { # $1=relative path under client/ ; echoes resolved path or ""
     local rel="$1"
-    if [[ -f "${SCRIPT_DIR}/${rel}" ]]; then
+    if [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/${rel}" ]]; then
         printf '%s\n' "${SCRIPT_DIR}/${rel}"
     elif [[ -n "$RELEASE_DIR" && -f "${RELEASE_DIR}/${rel}" ]]; then
         printf '%s\n' "${RELEASE_DIR}/${rel}"
@@ -981,6 +987,6 @@ main() {
 # Source guard (testability): test_install.sh sources this
 # file to exercise the helper functions (txt_fit_board, ensure_device_id)
 # directly; the guarded call keeps `main` off the sourcing path.
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
     main "$@"
 fi

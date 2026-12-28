@@ -70,6 +70,11 @@ if bash "$INSTALL" --help >/dev/null 2>&1; then
 else
     bad "--help exits 0"
 fi
+if bash -s -- --help < "$INSTALL" >/dev/null 2>&1; then
+    ok "curl-pipe-bash --help exits 0 (BASH_SOURCE empty)"
+else
+    bad "curl-pipe-bash --help exits 0 (BASH_SOURCE empty)"
+fi
 
 # ---------------------------------------------------------------- 3. dry-run determinism / idempotency
 

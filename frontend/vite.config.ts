@@ -44,7 +44,7 @@ ${THIRD_PARTY_NOTICES}
 export default defineConfig({
   build: {
     target: "es2022",
-    minify: "esbuild",
+    minify: "oxc",
     sourcemap: false,
     reportCompressedSize: true,
     lib: {
@@ -52,7 +52,7 @@ export default defineConfig({
       formats: ["es"],
       fileName: () => "jolt-ha-card.js",
     },
-    rollupOptions: {
+    rolldownOptions: {
       output: { banner: BUNDLE_BANNER },
     },
   },

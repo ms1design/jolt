@@ -11,6 +11,11 @@
 # Mirrored by the GitHub CI "HA latest suite" leg — change both together.
 pytest-homeassistant==2026.12.3
 
+# pytest-homeassistant 2026.12.3 patches `habluetooth.util.recover_adapter`,
+# which habluetooth 10.0 removed. Pin the generation that pairs with HA
+# 2026.12.3 so a fresh CI resolve does not break integration fixture setup.
+habluetooth==9.0.0
+
 # Frontend assets for the integration's `frontend` dependency (BYO-frontend:
 # serves the embedded dashboard card via StaticPathConfig/add_extra_js_url).
 # Matches `homeassistant/components/frontend/manifest.json` for 2026.12.3.

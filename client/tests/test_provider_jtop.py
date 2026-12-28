@@ -29,6 +29,7 @@ import pytest
 
 import jolt_agent.providers as providers_module
 import jolt_agent.providers.jtop_provider as jtop_providers
+import jolt_agent.providers.sysfs_health as sysfs_health
 from jolt_agent.providers import ProviderRegistry, StubProvider, default_registry
 from jolt_agent.providers.base import SECTIONS, ProviderError
 from jolt_agent.providers.jtop_provider import JTopyProvider, detect_family
@@ -417,7 +418,16 @@ def make_provider(**sections: object) -> tuple[JTopyProvider, FakeJtop]:
 # ---------------------------------------------------------------- sections --
 
 
-async def test_snapshot_serves_all_handled_sections() -> None:
+async def test_snapshot_serves_all_handled_sections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Hermetic sysfs fixture so `health` never depends on the host kernel
+    # (a dev laptop or CI runner may have no Jetson hwmon/thermal classes).
+    hwmon = tmp_path / "class" / "hwmon" / "hwmon0"
+    hwmon.mkdir(parents=True)
+    (hwmon / "name").write_text("ina3221\n", encoding="ascii")
+    (hwmon / "curr1_input").write_text("1000\n", encoding="ascii")
+    monkeypatch.setattr(sysfs_health, "SYSFS", str(tmp_path))
     provider, _ = make_provider(
         stats=RECORDED_STATS,
         cpu=RECORDED_CPU,
@@ -1242,7 +1252,9 @@ async def test_jtop_client_constructed_with_floored_interval(
     assert created == [0.5]  # jtop MIN_INTERVAL floor honoured
 
 
-async def test_stats_section_survives_malformed_engines() -> None:
+async def test_stats_section_survives_malformed_engines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """jtop 7.2.2 regression guard: the JP group's VIC ships ``{"load": ...}``
     with no ``online``/``cur`` and the property's own ``engine['online']``
     KeyError-kills ``stats`` (uptime included). The collector degrades to
@@ -1263,6 +1275,9 @@ async def test_stats_section_survives_malformed_engines() -> None:
     class _Nvp:
         name = "30W"
 
+    uptime_file = tmp_path / "uptime"
+    uptime_file.write_text("123.45 0.0\n", encoding="ascii")
+    monkeypatch.setattr(jtop_providers, "PROC_UPTIME_PATH", str(uptime_file))
     provider = JTopyProvider(
         BrokenStatsClient(
             engine=malformed_engine,

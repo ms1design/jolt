@@ -86,6 +86,9 @@ _HANDLED_SECTIONS = frozenset(
 # P-Number prefixes of the supported Jetson families.
 _FAMILY_PREFIXES = ("p3767", "p3701", "p3834")
 
+# Read-only kernel uptime source (Linux procfs; injectable for hermetic tests).
+PROC_UPTIME_PATH = "/proc/uptime"
+
 _CPU_UTILIZATION_FIELDS = ("user", "nice", "system", "idle", "iowait", "irq", "softirq")
 _MEMORY_KEYS = ("RAM", "SWAP", "IRAM")
 
@@ -453,7 +456,7 @@ def _collect_stats(client: JtopClient) -> dict[str, Any]:
                     engine.get("cur", "OFF") if engine.get("cur") is not None else "OFF"
                 )
     with contextlib.suppress(OSError, ValueError, IndexError):
-        stats["uptime"] = float(Path("/proc/uptime").read_text(encoding="ascii").split()[0])
+        stats["uptime"] = float(Path(PROC_UPTIME_PATH).read_text(encoding="ascii").split()[0])
     # Control flags — the passthrough carries them only when jtop's stats
     # survives, and Orin's 7.2.2 never does (the malformed-VIC KeyError).
     # Rebuild the two the integration consumes, verbatim jtop semantics:

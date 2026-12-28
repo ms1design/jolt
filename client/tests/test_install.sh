@@ -43,6 +43,9 @@ extract_block() {
 
 new_prefix() { mktemp -d; }
 
+# Portable octal mode: GNU stat (-c) on Linux, BSD stat (-f %Lp) on macOS.
+file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null; }
+
 run_dry() { # $1=prefix, rest=extra args; stdout captured by caller
     JOLT_AGENT_ROOT="$1" bash "$INSTALL" --dry-run "${@:2}" 2>&1
 }
@@ -406,8 +409,8 @@ rm -rf -- "$STATE_DIR"
 legacy_migrate_state >/dev/null 2>&1
 if [[ "$(cat "$STATE_DIR/device-id" 2>/dev/null)" == "LEGACY-DEVICE-ID" \
     && "$(cat "$STATE_DIR/token" 2>/dev/null)" == "LEGACY-TOKEN" \
-    && "$(stat -c %a "$STATE_DIR/token" 2>/dev/null)" == "600" \
-    && "$(stat -c %a "$STATE_DIR" 2>/dev/null)" == "700" \
+    && "$(file_mode "$STATE_DIR/token")" == "600" \
+    && "$(file_mode "$STATE_DIR")" == "700" \
     && "$MIGRATED_STATE" == "1" ]]; then
     ok "legacy_migrate_state: device-id/token copied with modes 0600, dir 0700"
 else

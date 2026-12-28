@@ -53,19 +53,25 @@ jobs:
 
   hassfest:
     needs: changes
-    if: needs.changes.outputs.marketplace == 'true'
     runs-on: ubuntu-latest
     steps:
+      - if: needs.changes.outputs.marketplace != 'true'
+        run: echo "no integration metadata changes - skipping"
       - uses: actions/checkout@v7
+        if: needs.changes.outputs.marketplace == 'true'
       - uses: home-assistant/actions/hassfest@master
+        if: needs.changes.outputs.marketplace == 'true'
 
   hacs:
     needs: changes
-    if: needs.changes.outputs.marketplace == 'true'
     runs-on: ubuntu-latest
     steps:
+      - if: needs.changes.outputs.marketplace != 'true'
+        run: echo "no integration metadata changes - skipping"
       - uses: actions/checkout@v7
+        if: needs.changes.outputs.marketplace == 'true'
       - name: HACS validation
+        if: needs.changes.outputs.marketplace == 'true'
         uses: hacs/action@main
         with:
           category: integration

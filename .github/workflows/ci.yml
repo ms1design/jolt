@@ -50,22 +50,28 @@ jobs:
 
   ruff:
     needs: changes
-    if: needs.changes.outputs.lint == 'true'
     runs-on: ubuntu-latest
     steps:
+      - if: needs.changes.outputs.lint != 'true'
+        run: echo "no lintable Python changes - skipping"
       - uses: actions/checkout@v7
+        if: needs.changes.outputs.lint == 'true'
       - uses: actions/setup-python@v7
+        if: needs.changes.outputs.lint == 'true'
         with:
           python-version: "3.14"
-      - run: pip install ruff
-      - run: ruff check custom_components tests conftest.py client
-      - run: ruff format --check custom_components tests conftest.py client
+      - if: needs.changes.outputs.lint == 'true'
+        run: pip install ruff
+      - if: needs.changes.outputs.lint == 'true'
+        run: ruff check custom_components tests conftest.py client
+      - if: needs.changes.outputs.lint == 'true'
+        run: ruff format --check custom_components tests conftest.py client
       - name: Translation mirror (strings.json == translations/en.json)
+        if: needs.changes.outputs.lint == 'true'
         run: python scripts/check-translations.py
 
   python:
     needs: changes
-    if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -74,23 +80,29 @@ jobs:
         # lives in the python-agent job below.
         python-version: ["3.14"]
     steps:
+      - if: needs.changes.outputs.integration != 'true'
+        run: echo "no integration changes - skipping"
       - uses: actions/checkout@v7
+        if: needs.changes.outputs.integration == 'true'
       - uses: actions/setup-python@v7
+        if: needs.changes.outputs.integration == 'true'
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install the pinned dev env
+        if: needs.changes.outputs.integration == 'true'
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install --no-cache-dir \
             -e 'client[dev]' -r requirements-dev.txt
       - name: Integration suite
+        if: needs.changes.outputs.integration == 'true'
         run: .venv/bin/python -m pytest tests/ -q
       - name: Integration types (mypy, repo-root config)
+        if: needs.changes.outputs.integration == 'true'
         run: .venv/bin/mypy
 
   python-agent:
     needs: changes
-    if: needs.changes.outputs.agent == 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -102,38 +114,55 @@ jobs:
         # only client[dev] installs here.
         python-version: ["3.10", "3.12", "3.14"]
     steps:
+      - if: needs.changes.outputs.agent != 'true'
+        run: echo "no agent changes - skipping"
       - uses: actions/checkout@v7
+        if: needs.changes.outputs.agent == 'true'
       - uses: actions/setup-python@v7
+        if: needs.changes.outputs.agent == 'true'
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install the agent dev env (HA-free by contract)
+        if: needs.changes.outputs.agent == 'true'
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install --no-cache-dir -e 'client[dev]'
       - name: Agent suite
+        if: needs.changes.outputs.agent == 'true'
         working-directory: client
         run: ../.venv/bin/python -m pytest -q
       - name: Agent types
+        if: needs.changes.outputs.agent == 'true'
         working-directory: client
         run: ../.venv/bin/python -m mypy jolt_agent
 
   frontend:
     needs: changes
-    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     steps:
+      - if: needs.changes.outputs.frontend != 'true'
+        run: echo "no frontend/card changes - skipping"
       - uses: actions/checkout@v7
+        if: needs.changes.outputs.frontend == 'true'
       - uses: actions/setup-node@v7
+        if: needs.changes.outputs.frontend == 'true'
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm --prefix frontend ci
-      - run: npm --prefix frontend run lint
-      - run: npm --prefix frontend run typecheck
-      - run: npm --prefix frontend test -- --run
-      - run: npm --prefix frontend run build
+      - if: needs.changes.outputs.frontend == 'true'
+        run: npm --prefix frontend ci
+      - if: needs.changes.outputs.frontend == 'true'
+        run: npm --prefix frontend run lint
+      - if: needs.changes.outputs.frontend == 'true'
+        run: npm --prefix frontend run typecheck
+      - if: needs.changes.outputs.frontend == 'true'
+        run: npm --prefix frontend test -- --run
+      - if: needs.changes.outputs.frontend == 'true'
+        run: npm --prefix frontend run build
       - name: Bundle exists
+        if: needs.changes.outputs.frontend == 'true'
         run: test -s frontend/dist/jolt-ha-card.js
       - name: Embedded card matches committed copy
+        if: needs.changes.outputs.frontend == 'true'
         run: git diff --exit-code -- custom_components/jolt/www/jolt-ha-card.js

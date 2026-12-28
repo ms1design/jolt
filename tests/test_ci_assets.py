@@ -681,8 +681,15 @@ def test_changed_areas_classifier() -> None:
     ):
         assert "changes" in wf["jobs"]
         for job in jobs:
-            assert wf["jobs"][job]["needs"] == "changes"
-            assert wf["jobs"][job]["if"].startswith("needs.changes.outputs.")
+            cfg = wf["jobs"][job]
+            assert cfg["needs"] == "changes"
+            # Job-level `if` skips the whole job, so required matrix checks
+            # never report; guard every step instead and keep the job green.
+            assert "if" not in cfg
+            assert any(
+                str(step.get("if", "")).startswith("needs.changes.outputs.")
+                for step in cfg["steps"]
+            )
 
 
 def test_sha256sums_format_matches_installer_grep(tmp_path) -> None:

@@ -51,7 +51,7 @@ jobs:
           python -m build --sdist --wheel --outdir dist client
           python -m twine check dist/*
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-jolt-agent
           path: dist/

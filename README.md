@@ -48,43 +48,43 @@
   <tr>
     <td width="33%" valign="top">
       <h3>📈&nbsp;Real-time everything</h3>
-      <p><b>Server-sent events, 1s cadence.</b> Per-core CPU + governor, GPU & DLA/NVENC engine loads, clocks, RAM/swap, thermals, disk.</p>
+      <p><b>Server-sent events, 1s cadence.</b> Per-core CPU + governor, GPU & engine loads, clocks, RAM/swap, thermals, disk.</p><br />
     </td>
     <td width="33%" valign="top">
       <h3>🔌&nbsp;Power & energy</h3>
-      <p><b>Every rail, separately.</b> INA3221 rail power in watts, total draw, and a real energy sensor that plugs into the HA Energy dashboard. Power-mode-aware envelopes as attributes.</p>
+      <p><b>Every rail, separately.</b> Per-rail power in watts, total draw, and a real energy sensor that plugs into the HA Energy dashboard.</p><br />
     </td>
     <td width="33%" valign="top">
       <h3>🛎️&nbsp;Full control room</h3>
-      <p><b>Fan, power mode, clocks — from the UI.</b> Fan percentage/presets, <code>nvpmodel</code> select, <code>jetson_clocks</code>, reboot & power actions, GPU clock caps, even <code>drop_caches</code>.</p>
+      <p><b>Fan, power mode, clocks — from the UI.</b> Fan PWM/presets, <code>nvpmodel</code>, <code>jetson_clocks</code>, reboot & power actions, GPU clock caps, even <code>drop_caches</code>.</p><br />
     </td>
   </tr>
   <tr>
     <td width="33%" valign="top">
       <h3>🧠&nbsp;Inference observability</h3>
-      <p><b>Your LLM servers, auto-discovered.</b> Engines are tracked per model — tokens/s live, prompt/completion/cached counters, loaded-model sensors — while the LiteLLM layer adds pricing and model inventory.</p>
+      <p><b>Your LLM servers, auto-discovered.</b> Engines are tracked per model — tokens/s live, prompt/completion/cached sensors — while the LiteLLM layer adds actual pricing.</p><br />
     </td>
     <td width="33%" valign="top">
       <h3>💰&nbsp;Costs: local vs cloud</h3>
-      <p><b>Your-currency per 1M token, truthfully.</b> Live tok/s, J/t and real-time local cost while a model generates, with totals accrued from completed requests only — metered energy paired to the exact tokens it served, against the blended cloud price of the same token mix; savings accrue per model.</p>
+      <p><b>Your-currency per 1M token, truthfully.</b> Live tokens/s, J/token and real-time local cost, with totals accrued — metered energy paired to the exact tokens it served, against the cloud price of the same token mix.</p><br />
     </td>
     <td width="33%" valign="top">
       <h3>🎛️&nbsp;Cards with an editor</h3>
-      <p><b>Zero-YAML hero dashboards.</b> Gauge rows you can reorder, smoothing that respects transients, sparklines, device renders, cluster aggregates — configured visually.</p>
+      <p><b>Zero-YAML dashboards.</b> Gauge rows you can reorder, sparklines, device renders, cluster aggregates — all configured visually.</p><br />
     </td>
   </tr>
   <tr>
     <td width="33%" valign="top">
       <h3>🧩&nbsp;DGX Spark clustering</h3>
-      <p><b>Multiple Sparks, one cluster device.</b> QSFP-cabled DGX Spark units are detected automatically and grouped into a cluster device with aggregate sensors with a dedicated HA dashboard card.</p>
+      <p><b>Multiple Sparks, one cluster device.</b> QSFP-cabled DGX Spark units are detected automatically and grouped into a cluster device with aggregate sensors and a dedicated HA dashboard card.</p><br />
     </td>
     <td width="33%" valign="top">
       <h3>🤖&nbsp;Automations &amp; scripts</h3>
-      <p><b>Every control is a standard action.</b> Buttons, switches, selects and numbers register as ordinary entity actions, so HA automations, scripts and voice can drive the device.</p>
+      <p><b>Every control is a standard action.</b> Buttons, switches, selects and numbers register as ordinary entity actions, so HA automations, scripts and voice can drive the device.</p><br />
     </td>
     <td width="33%" valign="top">
       <h3>🔄&nbsp;Self-updating agent</h3>
-      <p><b>Upgrades without SSH.</b> An HA update entity stages each release, verifies its sha256, health-checks it and rolls back on failure — stable/beta channels.</p>
+      <p><b>Upgrades without SSH.</b> An HA update entity stages each release, verifies its sha256, health-checks it and rolls back on failure — stable/beta channels.</p><br />
     </td>
   </tr>
 </table>
@@ -176,21 +176,21 @@ If you want to add a device to your fleet manually (or re-pair after a token rot
   <tr>
     <td width="33%" valign="top">
       <h3>🤫&nbsp;The quiet GPU tax</h3>
-      <p>a Jetson serving Home Assistant, Frigate or an LLM around the clock: see the watts, the joules-per-token and the money, live.</p>
+      <p>a Jetson serving Home Assistant, Frigate or an LLM around the clock: see the watts, the joules-per-token and the money, live.</p><br />
     </td>
     <td width="33%" valign="top">
       <h3>☁️&nbsp;Local-vs-cloud verdicts</h3>
-      <p>the economics engine prices the same token mix on your meter and at cloud list prices, per model; the savings sensor is the ongoing answer.</p>
+      <p>the economics engine prices the same token mix on your meter and at cloud list prices, per model; the savings sensor is the ongoing answer.</p><br />
     </td>
   </tr>
   <tr>
     <td width="33%" valign="top">
       <h3>🌡️&nbsp;Thermal and power hygiene</h3>
-      <p>envelope control (power mode, jetson_clocks, fan curve) with confirmations, plus the history to prove the box never throttled during the long job.</p>
+      <p>envelope control (power mode, jetson_clocks, fan curve) with confirmations, plus the history to prove the box never throttled during the long job.</p><br />
     </td>
     <td width="33%" valign="top">
       <h3>🖥️&nbsp;Fleet view & management</h3>
-      <p>the cluster card aggregates members; one glance for the whole bank of devices.</p>
+      <p>the cluster card aggregates members; one glance for the whole bank of devices.</p><br />
     </td>
   </tr>
 </table>

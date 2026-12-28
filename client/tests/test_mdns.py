@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 import struct
 import subprocess
@@ -22,7 +23,7 @@ from typing import Any
 import pytest
 
 from jolt_agent import mdns
-from jolt_agent.binaries import SYSTEMCTL_BIN
+from jolt_agent.binaries import SUDO_BIN, SYSTEMCTL_BIN
 
 DEVICE_ID = "abcdef1234567890"
 
@@ -275,7 +276,15 @@ def test_write_avahi_service_file_mode_and_idempotence(tmp_path: Path) -> None:
     assert mdns.write_avahi_service_file(target, content) is True
     assert target.read_text(encoding="utf-8") == content
     assert target.stat().st_mode & 0o777 == 0o644
+    # Identical content is not rewritten (preserves mtime, avoids avahi
+    # inotify churn during agent restarts).
+    os.utime(target, (1, 1))
     assert mdns.write_avahi_service_file(target, content) is True
+    assert target.stat().st_mtime == 1
+    # A loose mode on an identical file is repaired in place.
+    target.chmod(0o600)
+    assert mdns.write_avahi_service_file(target, content) is True
+    assert target.stat().st_mode & 0o777 == 0o644
 
 
 def test_read_board_name_uses_first_readable_path(
@@ -307,8 +316,9 @@ async def test_avahi_backend_writes_file_and_reloads(
         wrote.append((path, content))
         return True
 
-    async def fake_reload() -> None:
+    async def fake_reload() -> bool:
         reloads.append(1)
+        return True
 
     monkeypatch.setattr(mdns, "avahi_binary_present", lambda: True)
     monkeypatch.setattr(mdns, "write_avahi_service_file", fake_write)
@@ -349,8 +359,8 @@ async def test_avahi_inactive_still_writes_file_and_flags_health(
     async def inactive() -> bool:
         return False
 
-    async def no_reload() -> None:
-        return None
+    async def no_reload() -> bool:
+        return True
 
     monkeypatch.setattr(mdns, "avahi_binary_present", lambda: True)
     monkeypatch.setattr(mdns, "write_avahi_service_file", fake_write)
@@ -376,8 +386,8 @@ async def test_watchdog_flags_inactive_avahi(
     async def active() -> bool:
         return state["active"]
 
-    async def no_reload() -> None:
-        return None
+    async def no_reload() -> bool:
+        return True
 
     writes: list[tuple[Path, str]] = []
 
@@ -421,8 +431,8 @@ async def test_watchdog_recovers_after_late_avahi_start(
     async def active() -> bool:
         return state["active"]
 
-    async def no_reload() -> None:
-        return None
+    async def no_reload() -> bool:
+        return True
 
     def fake_write(path: Path, content: str) -> bool:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -627,21 +637,54 @@ async def test_reload_avahi_timeout_falls_through_to_next_command(
     caplog.set_level("WARNING", logger="jolt_agent.mdns")
     monkeypatch.setattr(mdns, "AVAHI_TIMEOUT", 0.01)
     commands: list[tuple[object, ...]] = []
-    processes = [_BlockingProcess(), _BlockingProcess(immediate=0)]
+    processes = [
+        _BlockingProcess(),
+        _BlockingProcess(),
+        _BlockingProcess(immediate=0),
+    ]
 
     async def fake_exec(*args: object, **_kwargs: object) -> _BlockingProcess:
         commands.append(args)
         return processes[len(commands) - 1]
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
-    await mdns.reload_avahi()
+    assert await mdns.reload_avahi() is True
     assert commands == [
+        (SUDO_BIN, "-n", SYSTEMCTL_BIN, "reload", "avahi-daemon"),
         (SYSTEMCTL_BIN, "reload", "avahi-daemon"),
         ("killall", "-HUP", "avahi-daemon"),
     ]
     assert processes[0].killed is True
-    assert processes[1].killed is False
+    assert processes[1].killed is True
+    assert processes[2].killed is False
     assert "reload failed" not in caplog.text
+
+
+async def test_avahi_reload_failure_flags_health_false(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def active() -> bool:
+        return True
+
+    async def failed_reload() -> bool:
+        return False
+
+    def fake_write(_path: Path, _content: str) -> bool:
+        return True
+
+    monkeypatch.setattr(mdns, "avahi_binary_present", lambda: True)
+    monkeypatch.setattr(mdns, "write_avahi_service_file", fake_write)
+    monkeypatch.setattr(mdns, "reload_avahi", failed_reload)
+    monkeypatch.setattr(mdns, "avahi_active", active)
+    advertiser = mdns.MdnsAdvertiser(device_id=DEVICE_ID, avahi_file=tmp_path / "jolt.service")
+    await advertiser.start()
+    health = mdns.mdns_health()
+    assert health == {
+        "backend": "avahi",
+        "enabled": False,
+        "detail": "avahi-daemon reload failed",
+    }
+    await advertiser.stop()
 
 
 def _fake_zeroconf_module() -> tuple[ModuleType, list[tuple[Any, ...]]]:

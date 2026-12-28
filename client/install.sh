@@ -579,7 +579,7 @@ ensure_token() {
         return 0
     fi
     if (( DRY_RUN )); then
-        TOKEN_VALUE="<generated or BYO token — not printed in dry-run>"
+        TOKEN_VALUE="DRY-RUN-TOKEN"
     elif [[ ! -f "$token_file" ]]; then
         local tok
         tok="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
@@ -587,7 +587,9 @@ ensure_token() {
         TOKEN_GENERATED=1
         TOKEN_VALUE="$tok"
     else
-        TOKEN_VALUE=""   # existing token kept; never re-printed
+        # Existing token kept; read it for the avahi announcement but never
+        # re-print it (TOKEN_GENERATED stays 0).
+        TOKEN_VALUE="$(cat "$token_file")"
     fi
 }
 
@@ -753,31 +755,74 @@ render_avahi() { # $1=dst-file — writes the avahi service XML there
     elif [[ -r /sys/devices/virtual/dmi/id/product_name ]]; then
         board="$(head -1 /sys/devices/virtual/dmi/id/product_name 2>/dev/null | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' || true)"
     fi
-    [[ -n "$board" ]] || board="unknown"
-    # Fit the TXT budget BEFORE escaping (parity with the
-    # agent's build_txt_records; see txt_fit_board above).
-    board="$(txt_fit_board "$board" "$DEVICE_ID" "$AGENT_PORT" "$ARG_VERSION")"
-    board="$(printf '%s' "$board" | xml_escape)"
-    local id_escaped
-    id_escaped="$(printf '%s' "$DEVICE_ID" | xml_escape)"
-    local fw="$ARG_VERSION"
-    cat > "$1" <<EOF
-<?xml version="1.0" standalone='no'?>
-<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
-<service-group>
-  <name replace-wildcards="yes">%h-${DEVICE_ID8}</name>
-  <service>
-    <type>${MDNS_TYPE}</type>
-    <port>${AGENT_PORT}</port>
-    <txt-record>id=${id_escaped}</txt-record>
-    <txt-record>v=1</txt-record>
-    <txt-record>api=${AGENT_PORT}</txt-record>
-    <txt-record>board=${board}</txt-record>
-    <txt-record>fw=${fw}</txt-record>
-    <txt-record>auth=token</txt-record>
-  </service>
-</service-group>
-EOF
+    # Mirror jolt_agent.mdns.render_avahi_service exactly (TXT budget, board
+    # truncation, tk= token record, XML escaping) so the installer's file is
+    # byte-identical to the agent's startup render: no rewrite/inotify race.
+    python3 - "$board" "$DEVICE_ID" "$AGENT_PORT" "$ARG_VERSION" "$TOKEN_VALUE" <<'PY' > "$1"
+import sys
+from xml.sax.saxutils import escape
+
+TXT_MAX_BYTES = 200
+TXT_MAX_RECORD_BYTES = 255
+
+
+def sanitize(raw: str) -> str:
+    cleaned = raw.replace("=", " ")
+    cleaned = "".join(ch if ch.isprintable() else "" for ch in cleaned)
+    return " ".join(cleaned.split())
+
+
+def xml_escape(raw: str) -> str:
+    return escape(raw, {'"': "&quot;", "'": "&apos;"})
+
+
+board, device_id, api_port, fw, token = sys.argv[1:6]
+api_port = int(api_port)
+board = sanitize(board)
+records = [
+    f"id={sanitize(device_id)}",
+    "v=1",
+    f"api={api_port}",
+    f"board={board}",
+    f"fw={sanitize(fw)}",
+    "auth=token",
+]
+if token:
+    token_record = f"tk={sanitize(token).replace(' ', '')}"
+    minimal_wire = (
+        sum(1 + len(r.encode("utf-8")) for r in records if not r.startswith(("board=", "fw=")))
+        + 1 + len("board=")
+        + 1 + len("fw=")
+        + 1 + len(token_record.encode("utf-8"))
+    )
+    if len(token_record.encode("utf-8")) <= TXT_MAX_RECORD_BYTES and minimal_wire <= TXT_MAX_BYTES:
+        records.append(token_record)
+fixed_wire = sum(1 + len(r.encode("utf-8")) for r in records if not r.startswith("board="))
+budget = max(0, TXT_MAX_BYTES - fixed_wire - 1 - len("board="))
+encoded = board.encode("utf-8")
+if len(encoded) > budget:
+    board = encoded[:budget].decode("utf-8", errors="ignore")
+records[3] = f"board={board}"
+for index in (3, 4):
+    total = sum(1 + len(r.encode("utf-8")) for r in records)
+    if total <= TXT_MAX_BYTES:
+        break
+    records[index] = f"{records[index].partition('=')[0]}="
+
+lines = [
+    '<?xml version="1.0" standalone=\'no\'?>',
+    '<!DOCTYPE service-group SYSTEM "avahi-service.dtd">',
+    "<service-group>",
+    f'  <name replace-wildcards="yes">{xml_escape(f"%h-{device_id[:8]}")}</name>',
+    "  <service>",
+    "    <type>_jolt._tcp</type>",
+    f"    <port>{api_port}</port>",
+]
+for record in records:
+    lines.append(f"    <txt-record>{xml_escape(record)}</txt-record>")
+lines += ["  </service>", "</service-group>", ""]
+print("\n".join(lines), end="")
+PY
 }
 
 install_mdns() {
@@ -975,8 +1020,8 @@ main() {
     maybe_system_jtop
     flip_current
     install_assets
-    install_unit
     install_mdns
+    install_unit
     configure_firewall
     print_summary
     # Phase C — only on the success path (any earlier failure exits via

@@ -57,3 +57,9 @@ jolt-agent ALL=(root) NOPASSWD: /usr/bin/nvidia-smi -rgc
 # exact-argv rules (sudoers string-matching caveat: no wildcards needed).
 jolt-agent ALL=(root) NOPASSWD: /usr/bin/chmod a+rX /sys/kernel/debug /sys/kernel/debug/tegra-host1x
 jolt-agent ALL=(root) NOPASSWD: /usr/bin/chmod -R a+rX /sys/kernel/debug/tegra-host1x/actmon
+
+# mDNS advertisement: the agent rewrites /etc/avahi/services/jolt.service
+# (tk= token, fw= version) at start/token rotation and must reload the
+# daemon; unprivileged systemctl reload needs interactive polkit auth and
+# fails in a unit. Exact argv (no wildcards).
+jolt-agent ALL=(root) NOPASSWD: /usr/bin/systemctl reload avahi-daemon

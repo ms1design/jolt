@@ -130,7 +130,7 @@ Restart HA, the devices are automatically detected. The dashboard cards ship wit
 > ¹ Offered once the on-device probe confirms it for your unit — the capability matrix is resolved at runtime, and what the board can't do, the integration doesn't offer.<br>
 > ² DGX Spark fans are EC-owned and read-only: RPM and PWM duty percentage telemetry only, no presets or duty control.
 
-| <img src="docs/assets/cluster-buildup.gif" width="250" alt="DGX Spark Cluster"> | <h3>Cluster Support</h3><p>DGX Spark boxes cabled via QSFP are detected automatically (peer signals, ARP, link state) and grouped, with your confirmation, into a <strong>cluster device</strong> with aggregate sensors, a dedicated card, and a degraded-member banner. Disbanding is one click and never touches the members. Unknown P-numbers degrade gracefully: sections the board lacks are absent, never zero.</p> |
+| <img src="docs/assets/cluster-buildup.gif" width="140" alt="DGX Spark Cluster"> | <h3>Cluster Support</h3><p>DGX Spark boxes cabled via QSFP are detected automatically (peer signals, ARP, link state) and grouped, with your confirmation, into a <strong>cluster device</strong> with aggregate sensors, a dedicated card, and a degraded-member banner. Disbanding is one click and never touches the members. Unknown P-numbers degrade gracefully: sections the board lacks are absent, never zero.</p> |
 | :---: | :--- |
 
 ### Host requirements

@@ -53,14 +53,18 @@ local $/Mtok = Δspend / (Δtokens / 1,000,000)
   <tr>
     <td width="50%" valign="top">
       <p align="center">
-        <img src="assets/screens/device-spark-costs-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="assets/screens/device-spark-costs-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/screens/device-spark-costs-dark@2x.png">
+          <img src="assets/screens/device-spark-costs-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
     <td width="50%" valign="top">
       <p align="center">
-        <img src="assets/screens/ui-options-inference-services-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="assets/screens/ui-options-inference-services-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/screens/ui-options-inference-services-dark@2x.png">
+          <img src="assets/screens/ui-options-inference-services-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
   </tr>

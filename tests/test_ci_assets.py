@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -753,6 +754,29 @@ def test_sha256sums_format_matches_installer_grep(tmp_path) -> None:
         check = f"cd {dist} && grep ' {name}$' SHA256SUMS | sha256sum -c -"
         result = subprocess.run(["bash", "-ec", check], check=False)
         assert result.returncode == 0, name
+
+
+def test_markdown_theme_images_use_picture_for_marketplace() -> None:
+    """GitHub's ``#gh-*-mode-only`` fragments are ignored by the Marketplace
+    renderer (both images show). Its ha-markdown supports <picture> with
+    prefers-color-scheme, which also works on GitHub."""
+    docs = [REPO_ROOT / "README.md", *sorted((REPO_ROOT / "docs").glob("*.md"))]
+    picture = re.compile(
+        r'<picture>\s*<source media="\(prefers-color-scheme: dark\)" '
+        r'srcset="([^"]+)">\s*<img src="([^"]+)"',
+        re.MULTILINE,
+    )
+    pairs = 0
+    for path in docs:
+        text = path.read_text(encoding="utf-8")
+        assert "gh-light-mode-only" not in text, path
+        assert "gh-dark-mode-only" not in text, path
+        for dark, light in picture.findall(text):
+            pairs += 1
+            assert dark != light, path
+            assert "#" not in dark and "#" not in light, path
+    assert pairs == 20
+    assert "<picture>" in (REPO_ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_github_validate_marketplace_ready() -> None:

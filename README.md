@@ -1,6 +1,8 @@
 <p align="center">
-  <img src="./frontend/src/assets/logo/jolt_logo.svg#gh-light-mode-only" alt="Jolt" width="264">
-  <img src="./frontend/src/assets/logo/jolt_logo_white.svg#gh-dark-mode-only" alt="Jolt" width="264">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./frontend/src/assets/logo/jolt_logo_white.svg">
+    <img src="./frontend/src/assets/logo/jolt_logo.svg" alt="Jolt" width="264">
+  </picture>
 </p>
 
 <p align="center">
@@ -28,8 +30,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/hero/left-center-circles-bars-light.png#gh-light-mode-only" alt="Jolt" width="100%">
-  <img src="docs/assets/hero/left-center-circles-bars-dark.png#gh-dark-mode-only" alt="Jolt" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero/left-center-circles-bars-dark.png">
+    <img src="docs/assets/hero/left-center-circles-bars-light.png" alt="Jolt" width="100%">
+  </picture>
 </p>
 
 ## What is ⚡ Jolt?
@@ -157,14 +161,18 @@ If you want to add a device to your fleet manually (or re-pair after a token rot
   <tr>
     <td width="50%" valign="top">
       <p align="center">
-        <img src="docs/assets/screens/ui-flow-config-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="docs/assets/screens/ui-flow-config-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/ui-flow-config-dark@2x.png">
+          <img src="docs/assets/screens/ui-flow-config-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
     <td width="50%" valign="top">
       <p align="center">
-        <img src="docs/assets/screens/ui-device-page-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="docs/assets/screens/ui-device-page-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/ui-device-page-dark@2x.png">
+          <img src="docs/assets/screens/ui-device-page-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
   </tr>
@@ -203,14 +211,18 @@ The flagship question — *should this token have gone to the cloud?* — answer
   <tr>
     <td width="50%" valign="top">
       <p align="center">
-        <img src="docs/assets/screens/device-spark-costs-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="docs/assets/screens/device-spark-costs-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/device-spark-costs-dark@2x.png">
+          <img src="docs/assets/screens/device-spark-costs-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
     <td width="50%" valign="top">
       <p align="center">
-        <img src="docs/assets/screens/ui-options-inference-services-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="docs/assets/screens/ui-options-inference-services-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/ui-options-inference-services-dark@2x.png">
+          <img src="docs/assets/screens/ui-options-inference-services-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
   </tr>
@@ -255,20 +267,26 @@ Two cards, one bundle, a real editor, **served and loaded by the Jolt integratio
   <tr>
     <td width="33%" valign="top">
       <p align="center">
-        <img src="docs/assets/screens/device-orin-power-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="docs/assets/screens/device-orin-power-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/device-orin-power-dark@2x.png">
+          <img src="docs/assets/screens/device-orin-power-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
     <td width="33%" valign="top">
       <p align="center">
-        <img src="docs/assets/screens/cluster-panels-circles-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="docs/assets/screens/cluster-panels-circles-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/cluster-panels-circles-dark@2x.png">
+          <img src="docs/assets/screens/cluster-panels-circles-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
     <td width="33%" valign="top">
       <p align="center">
-        <img src="docs/assets/screens/editor-device-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="docs/assets/screens/editor-device-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/editor-device-dark@2x.png">
+          <img src="docs/assets/screens/editor-device-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
   </tr>

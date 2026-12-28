@@ -7,22 +7,28 @@ Jolt ships two Lovelace cards: `custom:jolt-device-card` for one board and `cust
     <td width="33%" valign="top">
       <h4>Minimal Card</h4>
       <p align="center">
-        <img src="assets/screens/cluster-hero-only-none-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="assets/screens/cluster-hero-only-none-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/screens/cluster-hero-only-none-dark@2x.png">
+          <img src="assets/screens/cluster-hero-only-none-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
     <td width="33%" valign="top">
       <h4>Card with Bar stats</h4>
       <p align="center">
-        <img src="assets/screens/cluster-hero-only-bars-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="assets/screens/cluster-hero-only-bars-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/screens/cluster-hero-only-bars-dark@2x.png">
+          <img src="assets/screens/cluster-hero-only-bars-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
     <td width="33%" valign="top">
       <h4>Card with Gauge stats and centered header</h4>
       <p align="center">
-        <img src="assets/screens/cluster-header-center-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="assets/screens/cluster-header-center-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/screens/cluster-header-center-dark@2x.png">
+          <img src="assets/screens/cluster-header-center-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
   </tr>
@@ -41,14 +47,18 @@ Both cards open in the standard Home Assistant card dialog. The dialog's YAML to
   <tr>
     <td width="50%" valign="top">
       <p align="center">
-        <img src="assets/screens/editor-device-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="assets/screens/editor-device-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/screens/editor-device-dark@2x.png">
+          <img src="assets/screens/editor-device-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
     <td width="50%" valign="top">
       <p align="center">
-        <img src="assets/screens/editor-device-picker-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="assets/screens/editor-device-picker-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/screens/editor-device-picker-dark@2x.png">
+          <img src="assets/screens/editor-device-picker-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
   </tr>
@@ -73,14 +83,18 @@ Both cards open in the standard Home Assistant card dialog. The dialog's YAML to
   <tr>
     <td width="50%" valign="top">
       <p align="center">
-        <img src="assets/screens/editor-cluster-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="assets/screens/editor-cluster-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/screens/editor-cluster-dark@2x.png">
+          <img src="assets/screens/editor-cluster-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
     <td width="50%" valign="top">
       <p align="center">
-        <img src="assets/screens/editor-cluster-picker-light@2x.png#gh-light-mode-only" alt="Jolt" width="100%">
-        <img src="assets/screens/editor-cluster-picker-dark@2x.png#gh-dark-mode-only" alt="Jolt" width="100%">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/screens/editor-cluster-picker-dark@2x.png">
+          <img src="assets/screens/editor-cluster-picker-light@2x.png" alt="Jolt" width="100%">
+        </picture>
       </p>
     </td>
   </tr>

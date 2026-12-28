@@ -1,6 +1,6 @@
 {
   "name": "jolt-ha-card",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Lovelace dashboard cards for Jolt — per-host NVIDIA Jetson / DGX Spark monitoring.",
   "license": "MIT",
   "type": "module",

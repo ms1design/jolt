@@ -756,27 +756,32 @@ def test_sha256sums_format_matches_installer_grep(tmp_path) -> None:
         assert result.returncode == 0, name
 
 
-def test_markdown_theme_images_use_picture_for_marketplace() -> None:
-    """GitHub's ``#gh-*-mode-only`` fragments are ignored by the Marketplace
-    renderer (both images show). Its ha-markdown supports <picture> with
-    prefers-color-scheme, which also works on GitHub."""
+def test_markdown_images_are_single_theme_safe_variants() -> None:
+    """Legacy HACS' bundled markdown renderer does not allow <picture>/<source>
+    and escapes both tags as text; GitHub's #gh-*-mode-only fragments are also
+    ignored by the Marketplace. Use single dark UI captures everywhere and a
+    single theme-adaptive SVG logo so every renderer shows exactly one image."""
     docs = [REPO_ROOT / "README.md", *sorted((REPO_ROOT / "docs").glob("*.md"))]
-    picture = re.compile(
-        r'<picture>\s*<source media="\(prefers-color-scheme: dark\)" '
-        r'srcset="([^"]+)">\s*<img src="([^"]+)"',
-        re.MULTILINE,
-    )
-    pairs = 0
+    image_src = re.compile(r'<img[^>]+src="([^"]+)"')
     for path in docs:
         text = path.read_text(encoding="utf-8")
         assert "gh-light-mode-only" not in text, path
         assert "gh-dark-mode-only" not in text, path
-        for dark, light in picture.findall(text):
-            pairs += 1
-            assert dark != light, path
-            assert "#" not in dark and "#" not in light, path
-    assert pairs == 20
-    assert "<picture>" in (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        assert "<picture>" not in text, path
+        assert 'srcset="' not in text, path
+        for src in image_src.findall(text):
+            if src.startswith(("http://", "https://")):
+                continue
+            assert (path.parent / src).resolve().is_file(), (path, src)
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "jolt_logo_adaptive.svg" in readme
+    assert "left-center-circles-bars-dark.png" in readme
+    assert "left-center-circles-bars-light.png" not in readme
+    adaptive = (
+        REPO_ROOT / "frontend" / "src" / "assets" / "logo" / "jolt_logo_adaptive.svg"
+    ).read_text(encoding="utf-8")
+    assert "prefers-color-scheme: dark" in adaptive
+    assert "jolt-fg-fill" in adaptive and "jolt-fg-stroke" in adaptive
 
 
 def test_github_validate_marketplace_ready() -> None:

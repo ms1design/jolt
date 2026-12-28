@@ -6,18 +6,12 @@ Jolt uses one Home Assistant config entry per Jetson or DGX Spark host. Connecti
   <tr>
     <td width="50%" valign="top">
       <p align="center">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="assets/screens/ui-flow-config-dark@2x.png">
-          <img src="assets/screens/ui-flow-config-light@2x.png" alt="Jolt" width="100%">
-        </picture>
+        <img src="assets/screens/ui-flow-config-dark@2x.png" alt="Jolt" width="100%">
       </p>
     </td>
     <td width="50%" valign="top">
       <p align="center">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="assets/screens/ui-device-page-dark@2x.png">
-          <img src="assets/screens/ui-device-page-light@2x.png" alt="Jolt" width="100%">
-        </picture>
+        <img src="assets/screens/ui-device-page-dark@2x.png" alt="Jolt" width="100%">
       </p>
     </td>
   </tr>

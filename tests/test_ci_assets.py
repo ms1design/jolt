@@ -573,7 +573,11 @@ def test_github_release_ships_agent_channel() -> None:
         "python -m build --sdist --wheel",  # pinned wheel + sdist
         # sdist name-drift guard: the release tarball is the HYPHEN form
         'test -f "dist/jolt_agent-${VER}.tar.gz"',
-        "python -m pip wheel -w dist/wheelhouse ./client",  # offline seed
+        # offline seed: device-targeted aarch64 wheels, not host-native
+        'cp "dist/jolt_agent-${VER}-py3-none-any.whl" dist/wheelhouse/',
+        "for py in 3.10 3.12; do",
+        '--platform manylinux2014_aarch64 --python-version "$py"',
+        "--implementation cp --abi \"$abi\" 'aiohttp>=3.12,<4'",
         # installer assets in the ball — released install.sh is a lone file
         "cp -a client/unit client/data release-tree/",
         "python ci/build_manifest.py",  # embedded code digest + channel hash

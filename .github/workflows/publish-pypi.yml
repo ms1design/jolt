@@ -67,7 +67,7 @@ jobs:
       id-token: write # PyPI trusted publishing (OIDC) — the whole point
       contents: read
     steps:
-      - uses: actions/download-artifact@8
+      - uses: actions/download-artifact@v8
         with:
           name: dist-jolt-agent
           path: dist/

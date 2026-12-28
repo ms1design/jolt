@@ -1,0 +1,220 @@
+"""Per-entry data coordinator.
+
+One ``JetsonCoordinator`` per config entry. The poll transport is pull-driven
+(``update_method`` = ``update_snapshot``); the SSE transport pushes each
+stream frame in via ``async_set_updated_data`` — availability semantics are
+identical on both paths, so entity code never changes. Jitter comes from the
+framework (random microsecond offset on the refresh timer). Availability: no
+successful update for ``3×interval`` marks entities unavailable; recovery is
+automatic on the next success.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+from time import monotonic
+from typing import Any, Final
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.update_coordinator import TimestampDataUpdateCoordinator
+from homeassistant.util.dt import utcnow
+
+from .const import (
+    CONF_INTERVAL,
+    CONF_MODE,
+    CONF_STREAM_INTERVAL,
+    DEFAULT_INTERVAL_SECONDS,
+    DEFAULT_MODE,
+    DEFAULT_STREAM_INTERVAL_SECONDS,
+    DOMAIN,
+    MAX_POLL_INTERVAL_SECONDS,
+    MAX_STREAM_INTERVAL_SECONDS,
+    MIN_INTERVAL_SECONDS,
+    MIN_STREAM_INTERVAL_SECONDS,
+    MODE_POLL,
+)
+from .transport import AgentSnapshot, AgentTransport
+
+_LOGGER = logging.getLogger(__name__)
+
+# No success for 3×interval => entities unavailable.
+AVAILABILITY_MULTIPLIER: Final = 3
+
+
+def resolve_interval(options: Mapping[str, Any]) -> float:
+    """Resolve the coordinator interval for the entry's transport mode .
+
+    ``mode: poll`` -> poll interval: default 5 s, floor 2 s (semantics,
+    unchanged). Default and ``mode: sse`` -> stream interval clamped to
+    0.5–60 s (jtop ``interval_user`` bounds), default 1.0 s.
+    Garbage and non-finite values fall back to the mode's default.
+    """
+    if options.get(CONF_MODE, DEFAULT_MODE) == MODE_POLL:
+        return _resolve_poll_interval(options)
+    return _resolve_stream_interval(options)
+
+
+def _resolve_poll_interval(options: Mapping[str, Any]) -> float:
+    """Poll interval: default 5 s, clamped to 2–3600 s.
+
+    Garbage and non-finite values (``NaN``/``inf``) fall back to the default;
+    finite values are clamped to the documented floor and ceiling.
+    """
+    raw = options.get(CONF_INTERVAL, DEFAULT_INTERVAL_SECONDS)
+    try:
+        seconds = float(raw)
+    except OverflowError, TypeError, ValueError:
+        return DEFAULT_INTERVAL_SECONDS
+    if not math.isfinite(seconds):
+        return DEFAULT_INTERVAL_SECONDS
+    return max(MIN_INTERVAL_SECONDS, min(MAX_POLL_INTERVAL_SECONDS, seconds))
+
+
+def _resolve_stream_interval(options: Mapping[str, Any]) -> float:
+    """Stream interval: default 1.0 s, clamped to 0.5–60 s.
+
+    Garbage and non-finite values (``NaN``/``inf``) fall back to the default.
+    """
+    raw = options.get(CONF_STREAM_INTERVAL, DEFAULT_STREAM_INTERVAL_SECONDS)
+    try:
+        seconds = float(raw)
+    except OverflowError, TypeError, ValueError:
+        return DEFAULT_STREAM_INTERVAL_SECONDS
+    if not math.isfinite(seconds):
+        return DEFAULT_STREAM_INTERVAL_SECONDS
+    return max(MIN_STREAM_INTERVAL_SECONDS, min(MAX_STREAM_INTERVAL_SECONDS, seconds))
+
+
+class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
+    """Coordinates snapshot fetches for one Jetson config entry."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        transport: AgentTransport,
+        *,
+        interval: float,
+    ) -> None:
+        """Set up the coordinator; ``transport`` drives every update."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=DOMAIN,
+            update_interval=timedelta(seconds=interval),
+            update_method=transport.update_snapshot,
+        )
+        self.transport = transport
+        self._availability_after = AVAILABILITY_MULTIPLIER * interval
+        self._available = False
+        self._last_snapshot_monotonic: float | None = None
+        # The SSE transport pushes into its coordinator : bind the push
+        # target now that the coordinator exists. The poll transport has no
+        # such hook (duck-typed: keeps the coordinator import-cycle free).
+        attach = getattr(transport, "attach_coordinator", None)
+        if callable(attach):
+            attach(self)
+
+    def _transport_snapshot_timestamp(self) -> datetime | None:
+        """Wall-clock timestamp of the snapshot source, when it exposes one."""
+        stamp = getattr(self.transport, "snapshot_timestamp", None)
+        return stamp if isinstance(stamp, datetime) else None
+
+    def _transport_snapshot_monotonic(self) -> float | None:
+        """Monotonic timestamp of the snapshot source, when it exposes one."""
+        value = getattr(self.transport, "snapshot_monotonic", None)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return float(value)
+
+    @property
+    def last_snapshot_monotonic(self) -> float | None:
+        """Monotonic timestamp of the last successfully accepted snapshot."""
+        return self._last_snapshot_monotonic
+
+    @callback
+    def async_set_updated_data(self, data: AgentSnapshot) -> None:
+        """Stamp the success time on push updates too (SSE path).
+
+        The framework only stamps ``last_update_success_time`` after a
+        refresh; the SSE transport pushes between refreshes, so stamp BEFORE
+        the base class notifies listeners — otherwise ``available`` would
+        read the stale timestamp mid-push.
+
+        The push path never runs ``_async_refresh_finished`` (a healthy
+        stream keeps cancelling the pending refresh), so the availability
+        flip — and its once-only log — is checked here too. Redundant with
+        the loss-side timer refresh; essential for the recovery log.
+        """
+        stamp = self._transport_snapshot_timestamp()
+        self.last_update_success_time = stamp if stamp is not None else utcnow()
+        snap_monotonic = self._transport_snapshot_monotonic()
+        self._last_snapshot_monotonic = (
+            snap_monotonic if snap_monotonic is not None else monotonic()
+        )
+        super().async_set_updated_data(data)
+        self._async_note_availability(notify=False)
+
+    @property
+    def available(self) -> bool:
+        """True while the last successful snapshot is within 3×interval.
+
+        ``False`` before the first success and once no success landed within
+        the availability window — entities report unavailable meanwhile; the
+        next success flips it back automatically.
+        """
+        if self.last_update_success_time is None:
+            return False
+        age = (utcnow() - self.last_update_success_time).total_seconds()
+        return age <= self._availability_after
+
+    @callback
+    def _async_refresh_finished(self) -> None:
+        """Nudge listeners when availability flips.
+
+        The framework skips listener notifications during consecutive
+        failures, which would hide the available->unavailable flip; firing
+        on the flip itself keeps entities honest. The flip is also the
+        log point (Silver ``log-when-unavailable``): once on the loss,
+        once on the recovery — never per failed refresh.
+        """
+        super()._async_refresh_finished()
+        if self.last_update_success:
+            # The SSE snapshot carries its real frame timestamp: stamping
+            # ``utcnow()`` on a timer refresh would let a stale frame extend
+            # availability another full 3×interval window.
+            stamp = self._transport_snapshot_timestamp()
+            if stamp is not None:
+                self.last_update_success_time = stamp
+            snap_monotonic = self._transport_snapshot_monotonic()
+            self._last_snapshot_monotonic = (
+                snap_monotonic if snap_monotonic is not None else monotonic()
+            )
+        self._async_note_availability(notify=True)
+
+    @callback
+    def _async_note_availability(self, *, notify: bool) -> None:
+        """Log an availability flip once; nudge listeners on the refresh path.
+
+        The push path passes ``notify=False`` — ``async_set_updated_data``
+        already notified every listener, so only the bookkeeping and the
+        log are missing there.
+        """
+        if (available := self.available) == self._available:
+            return
+        self._available = available
+        if available:
+            _LOGGER.info("%s: connection restored (agent reachable again)", self.name)
+        else:
+            _LOGGER.warning(
+                "%s: connection lost — entities unavailable until the "
+                "next successful refresh",
+                self.name,
+            )
+        if notify:
+            self.async_update_listeners()

@@ -1,0 +1,140 @@
+name: Release
+
+# The Marketplace publication contract (contributors.home-assistant.io —
+# the hacs/default submission needs a FULL GitHub release object, the
+# manifest version == tag, and green hassfest/HACS runs):
+#
+#   tag v* -> version gate (scripts/check-version) -> package -> release
+#
+# The integration artifact is the custom_components/jolt tree, zipped.
+# HACS also installs from the tagged tree directly — the zip is the
+# verifiable copy.
+#
+# The release ALSO ships the agent distribution channel, verbatim:
+#   - jolt-agent-<V>.tar.gz   exact release tree (manifest.json, wheelhouse/,
+#                             unit/, data/) — the embedded manifest carries
+#                             the code digest; the channel manifest's sha256
+#                             is this tarball's hash for the agent's download
+#                             gate. The offline venv seed + installer assets
+#                             (the curl-pipe flow ships install.sh ALONE, so
+#                             unit template + polkit/sudoers/helper must ride
+#                             the tarball for asset_src's RELEASE_DIR fallback)
+#                             The channel manifest also carries the release
+#                             summary (--notes) and release page URL so the
+#                             HA update entity populates release_summary/
+#                             release_url and the RELEASE_NOTES feature.
+#   - agent-manifest.json     the channel aggregate; the GitHub release is
+#                             permanent, so
+#                             releases/latest/download/agent-manifest.json
+#                             always resolves to the newest channel doc
+#   - install.sh              the installer pinned next to its release
+# Every asset is checksummed into SHA256SUMS.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  PROJECT_URL: https://github.com/${{ github.repository }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Version == tag (agent __version__ and manifest)
+        run: bash scripts/check-version.sh "$GITHUB_REF_NAME"
+
+      - name: Build the dashboard card (verify embedded copy)
+        run: |
+          (cd frontend && npm ci && npm run build)
+          git diff --exit-code -- custom_components/jolt/www/jolt-ha-card.js
+
+      - name: Package the integration
+        run: |
+          mkdir -p dist
+          zip -r "dist/jolt-${GITHUB_REF_NAME}.zip" custom_components/jolt \
+            -x '*__pycache__*'
+
+      - name: Seed the channel aggregate from the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The aggregate is channel-keyed: seed from the newest release so
+          # the OTHER channel's entry survives this build (a beta window must
+          # not blind stable-channel update entities). First release — no
+          # seed, the fresh doc starts with this channel alone.
+          mkdir -p dist
+          gh release download latest --pattern 'agent-manifest.json' --dir dist 2>/dev/null \
+            || echo "no previous aggregate — starting a fresh channel doc"
+
+      - name: Package the agent
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          TAG="$GITHUB_REF_NAME"
+          ASSET_BASE="${PROJECT_URL}/releases/download/${TAG}"
+          python -m pip install --no-cache-dir build
+          # wheel + sdist — the pinned copies next to the PyPI publish
+          python -m build --sdist --wheel --outdir dist client
+          # name-drift guard: the release tarball below is the HYPHEN form;
+          # if hatchling ever normalized the sdist to the same string this
+          # tar czf would silently clobber it
+          test -f "dist/jolt_agent-${VER}.tar.gz"
+          # offline wheelhouse for the agent self-upgrade: jolt-agent wheel
+          # + every dependency, pip-installable with --no-index --find-links
+          python -m pip wheel -w dist/wheelhouse ./client
+          # release tree + manifests + tarball: embedded manifest.json
+          # carries the code digest (byte-identical to
+          # jolt_agent.upgrade.code_digest); the channel manifest's sha256
+          # is the tarball SHA-256 the agent verifies after download.
+          mkdir -p release-tree
+          cp -a dist/wheelhouse release-tree/wheelhouse
+          # installer assets ride the tarball: the released install.sh is a
+          # single file — unit template + polkit/sudoers/helper resolve via
+          # asset_src's RELEASE_DIR fallback only if they are IN the ball
+          cp -a client/unit client/data release-tree/
+          python ci/build_manifest.py \
+            --release-dir release-tree \
+            --version "$VER" \
+            --url "${ASSET_BASE}/jolt-agent-${VER}.tar.gz" \
+            --notes "$(git log -1 --format=%s HEAD)" \
+            --notes-url "${PROJECT_URL}/releases/tag/${TAG}" \
+            --aggregate dist/agent-manifest.json \
+            --pack "dist/jolt-agent-${VER}.tar.gz" \
+            --out "dist/release-manifest-${VER}.json"
+
+      - name: Ship the dashboard card asset
+        run: cp frontend/dist/jolt-ha-card.js dist/
+
+      - name: Installer + checksums
+        run: |
+          cp client/install.sh dist/
+          # SHA256SUMS over every asset — paths BARE (no ./ prefix): the
+          # installer greps "<hash>␣␣<name>$" and sha256sum -c runs from dist/
+          (cd dist && find . -type f ! -name SHA256SUMS -printf '%P\0' \
+            | sort -z | xargs -0 sha256sum > SHA256SUMS)
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Idempotent re-run: a re-pushed tag must not 422 on the existing
+          # release — create or update-in-place, assets always clobbered.
+          # Plain files only (maxdepth 1): gh asset upload takes files, and
+          # dist/ has no subdirs worth flattening.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            find dist -maxdepth 1 -type f -print0 \
+              | xargs -0 gh release upload "$GITHUB_REF_NAME" --clobber
+          else
+            find dist -maxdepth 1 -type f -print0 \
+              | xargs -0 gh release create "$GITHUB_REF_NAME" \
+                  --title "jolt ${GITHUB_REF_NAME}" \
+                  --generate-notes
+          fi

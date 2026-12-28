@@ -1,0 +1,100 @@
+name: Publish PyPI
+
+# Tag v* → version gate → jolt-agent wheel+sdist → PyPI via TRUSTED
+# PUBLISHING (OIDC) — no API token is stored anywhere. GitHub Packages hosts
+# no Python registry, so pypi.org is the only `pip install` channel for the
+# agent; the GitHub Release (release.yml) carries the pinned copies.
+#
+# One-time setup (before the first tagged release, both sides):
+#   1. pypi.org — project `jolt-agent` → Publishing → add a PENDING trusted
+#      publisher: owner=`ms1design` repo=`jolt`
+#      workflow=`publish-pypi.yml` environment=`pypi`
+#   2. GitHub — Settings → Environments → create `pypi` (optionally gated
+#      by a tag ruleset on `v*`; the job names the environment below, which
+#      is what the pending publisher matches on).
+# Until both exist the publish job fails on the OIDC exchange — the mirror
+# lane is off until it is wired, and the build job still proves the wheel.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-pypi-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Version == tag (agent __version__ and manifest)
+        run: |
+          # Same gate as the release workflow. A
+          # dispatch from a branch has no tag to enforce — cross-check only.
+          if [[ "$GITHUB_REF_NAME" == v* ]]; then
+            bash scripts/check-version.sh "$GITHUB_REF_NAME"
+          else
+            bash scripts/check-version.sh
+          fi
+
+      - name: Build sdist + wheel
+        run: |
+          python -m pip install --no-cache-dir build twine
+          python -m build --sdist --wheel --outdir dist client
+          python -m twine check dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-jolt-agent
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/jolt-agent/
+    permissions:
+      id-token: write # PyPI trusted publishing (OIDC) — the whole point
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-jolt-agent
+          path: dist/
+
+      - name: Skip files PyPI already has (idempotent re-runs)
+        id: filter
+        run: |
+          # PyPI rejects a re-uploaded filename that the version already
+          # has, so files already in the public simple
+          # index are filtered before the upload.
+          index="$(curl -fsSL https://pypi.org/simple/jolt-agent/ 2>/dev/null || true)"
+          mkdir -p stage
+          staged=0
+          for f in dist/*.whl dist/*.tar.gz; do
+            [[ -e "$f" ]] || continue
+            base="$(basename "$f")"
+            if [[ -n "$index" && "$index" == *"$base"* ]]; then
+              echo "already on PyPI: $base - skipped"
+            else
+              mv "$f" stage/
+              staged=$((staged + 1))
+            fi
+          done
+          echo "count=$staged" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to PyPI (trusted)
+        if: steps.filter.outputs.count != '0'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: stage/

@@ -1,0 +1,29 @@
+#!/bin/sh
+# jolt-drop-caches — root-owned helper for jolt-agent.
+#
+# Installed by the installer to /usr/local/sbin/jolt-drop-caches
+# (root:root, 0755). Invoked via sudoers NOPASSWD, argument-free; the agent
+# never passes parameters (sudoers string-matching caveat).
+#
+# Drops the clean page cache and reclaimable slab, then prints the reclaimed
+# KiB on stdout (best effort — the agent treats it as advisory).
+#
+# HONESTY: this reclaims clean page cache only. GPU-locked /
+# pinned pages (cudaHostAlloc) and driver/GPU buffers are NOT page cache and
+# are not freed here — they end with the process.
+set -eu
+
+cached_before=$(awk '/^Cached:/ {print $2}' /proc/meminfo)
+slab_before=$(awk '/^SReclaimable:/ {print $2}' /proc/meminfo)
+
+sync
+echo 3 > /proc/sys/vm/drop_caches
+
+cached_after=$(awk '/^Cached:/ {print $2}' /proc/meminfo)
+slab_after=$(awk '/^SReclaimable:/ {print $2}' /proc/meminfo)
+
+reclaimed=$(( (cached_before + slab_before) - (cached_after + slab_after) ))
+if [ "$reclaimed" -lt 0 ]; then
+    reclaimed=0
+fi
+echo "$reclaimed"

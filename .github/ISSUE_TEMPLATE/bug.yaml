@@ -1,0 +1,67 @@
+name: Bug report
+description: Something renders wrong, reports zero, or drops offline.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Redact tokens before pasting logs — the agent token controls the
+        device. The agent token lives `0600`; the HA token is in the config
+        entry's Recover panel.
+  - type: dropdown
+    id: side
+    attributes:
+      label: Component
+      options:
+        - Integration (entities, cards data)
+        - Lovelace card
+        - Agent (`jolt-agent` service / CLI)
+        - Update / upgrade flow
+        - Docs
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Home Assistant version · integration version (Settings → Devices → Jolt) · agent `jolt-agent --version`
+      placeholder: 2026.12.x / 1.2.3 / 1.2.3
+    validations:
+      required: true
+  - type: dropdown
+    id: board
+    attributes:
+      label: Board
+      options:
+        - Orin Nano
+        - Orin NX
+        - Orin AGX
+        - Thor / DGX Spark
+        - other (say which below)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened vs expected
+      description: Entity states, values that look wrong, the exact symptom window.
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        Attach what you have: **Download diagnostics** from the device page,
+        `jolt-agent doctor` output, and/or the HA log lines for the `jolt`
+        integration (tokens redacted).
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics / logs
+  - type: checkboxes
+    id: selfcheck
+    attributes:
+      label: Checked
+      options:
+        - label: Reproduces after a HA restart (not a stale entity cache)
+        - label: Agent reachable — `jolt-agent doctor` and `/api/v1/ping` OK
+        - label: No integration or agent error in the logs I pasted

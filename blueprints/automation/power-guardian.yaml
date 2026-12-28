@@ -1,0 +1,188 @@
+# Power guardian — keep the board inside its power envelope.
+#
+# Fires when sustained draw crosses the ceiling; can automatically downshift
+# the jolt power mode (nvpmodel) and notify. Clears when draw falls back.
+#
+# Requires the jolt integration; the automatic downshift needs the device's
+# power-mode select entity.
+# version 1.0.0 — jolt https://github.com/ms1design/jolt
+blueprint:
+  name: Jolt · power guardian
+  description: |
+    <center><b>⚡ Jolt — Power Guardian</b><br>by <b>ms1design</b> · <a href="https://github.com/ms1design/jolt">github.com/ms1design/jolt</a></center>
+
+    Keeps the board inside its power envelope: sustained draw over the ceiling pages you and can
+    downshift the jolt power mode (nvpmodel) automatically; an all-clear follows when the draw
+    falls back. The point is a quiet guardrail for always-on boxes — thermal design limits and
+    UPS budgets enforce themselves.
+
+    <details>
+    <summary><b>How it behaves</b></summary>
+
+    - **High draw** — the jolt total-power sensor above *Power limit* for *Minutes above limit*:
+      the power-mode select (if configured) is switched to the downshift option, and a notice
+      goes out. Either action alone is fine — configure only what you want.
+    - **Recovery** — below *Recovery level* for 5 minutes, an optional all-clear. Keep recovery
+      clearly under the limit so the two states can't flap.
+    - **Availability-guarded** — the downshift is skipped while the select is `unavailable`
+      (device rebooting, agent updating); the notice still fires.
+
+    </details>
+
+    <details>
+    <summary><b>Inputs</b></summary>
+
+    - **Power sensor** — the jolt `*_power_total` (W). Required.
+    - **Power limit / recovery / minutes** — defaults 60 W / 40 W / 10 min.
+    - **Power-mode select + downshift option** — the jolt `select.*_power_mode` and the exact
+      option label as the select offers it; leave the option empty to notify only.
+    - **Notify targets + recovery toggle** — as everywhere else.
+
+    </details>
+
+    <details>
+    <summary><b>Good to know</b></summary>
+
+    - The option label must match the select verbatim (`MAXN`, `25W`, …) — the select validates
+      and silently ignores near-misses.
+    - DGX Spark has no nvpmodel select; leave the pair empty there and this becomes a
+      monitor-and-notify guard.
+    - Pair with *Green Hours*: that one schedules the envelope by price, this one enforces it.
+
+    </details>
+
+    ---
+    <center>⚡ <a href="https://github.com/ms1design/jolt#readme">README</a> · <a href="https://github.com/ms1design/jolt/issues">Issues</a> · <a href="https://github.com/ms1design/jolt/discussions">Discussions</a> · <a href="https://github.com/ms1design/jolt/blob/main/blueprints/automation">More blueprints</a></center>
+  domain: automation
+  author: ms1design
+  source_url: https://github.com/ms1design/jolt/blob/main/blueprints/automation/power-guardian.yaml
+  input:
+    power_entity:
+      name: Power sensor
+      description: Jolt total power sensor (W).
+      selector:
+        entity:
+          integration: jolt
+          device_class: power
+    limit_w:
+      name: Power limit (W)
+      selector:
+        number:
+          min: 5
+          max: 500
+          step: 1
+          unit_of_measurement: W
+          mode: box
+      default: 60
+    recover_w:
+      name: Recovery level (W)
+      description: Below this the all-clear fires; keep clear of the limit.
+      selector:
+        number:
+          min: 1
+          max: 400
+          step: 1
+          unit_of_measurement: W
+          mode: box
+      default: 40
+    for_minutes:
+      name: Minutes above limit
+      selector:
+        number:
+          min: 1
+          max: 120
+          step: 1
+          unit_of_measurement: min
+          mode: box
+      default: 10
+    power_mode_entity:
+      name: Power-mode select (optional)
+      description: Jolt power-mode entity to downshift automatically.
+      selector:
+        entity:
+          integration: jolt
+          domain: select
+      default: []
+    downshift_option:
+      name: Downshift to (mode name)
+      description: Exactly as the select offers it, e.g. the low-power nvpmodel.
+      selector:
+        text:
+      default: ""
+    notify_targets:
+      name: Notify (optional)
+      selector:
+        entity:
+          multiple: true
+          domain: notify
+      default: []
+    notify_recovery:
+      name: Notify on recovery
+      selector:
+        boolean:
+      default: true
+mode: single
+trigger_variables:
+  power_entity: !input power_entity
+trigger:
+  - platform: numeric_state
+    id: hot
+    entity_id: !input power_entity
+    above: !input limit_w
+    for:
+      minutes: !input for_minutes
+  - platform: numeric_state
+    id: recovered
+    entity_id: !input power_entity
+    below: !input recover_w
+    for:
+      minutes: 5
+variables:
+  value: "{{ trigger.to_state.state }}"
+  device: "{{ trigger.to_state.name }}"
+  mode_ref: !input power_mode_entity
+  downshift_option: !input downshift_option
+  notify_targets: !input notify_targets
+  notify_recovery: !input notify_recovery
+action:
+  - if:
+      - condition: trigger
+        id: hot
+    then:
+      - if:
+          - condition: template
+            value_template: >-
+              {{ mode_ref is string and downshift_option | length > 0
+              and states(mode_ref) not in ['unavailable', 'unknown'] }}
+        then:
+          - action: select.select_option
+            target:
+              entity_id: !input power_mode_entity
+            data:
+              option: "{{ downshift_option }}"
+      - if:
+          - condition: template
+            value_template: "{{ notify_targets | length > 0 }}"
+        then:
+          - action: notify.send_message
+            target:
+              entity_id: !input notify_targets
+            data:
+              title: "High power draw"
+              message: >-
+                {{ device }} has been above the power limit for a while
+                ({{ value }} W) — power mode downshifted if configured.
+  - if:
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: recovered
+          - condition: template
+            value_template: "{{ notify_recovery and notify_targets | length > 0 }}"
+    then:
+      - action: notify.send_message
+        target:
+          entity_id: !input notify_targets
+        data:
+          title: "Power draw recovered"
+          message: "{{ device }} is back to {{ value }} W."

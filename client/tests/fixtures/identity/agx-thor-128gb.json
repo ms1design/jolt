@@ -1,0 +1,46 @@
+{
+  "agent": "0.1.2",
+  "agent_semver": "0.1.2",
+  "module": "NVIDIA Jetson AGX Thor (Developer kit)",
+  "model": "p3834-0008",
+  "p_number": "p3834-0008",
+  "serial": "1426025000006",
+  "soc": "tegra264",
+  "l4t": "R38 (release)",
+  "jetpack": "7.2",
+  "sources": [
+    "jtop"
+  ],
+  "device_id": "1426025000006",
+  "rev": 1,
+  "capabilities": {
+    "providers": [
+      "jtop"
+    ],
+    "controls": [
+      "nvpmodel",
+      "jetson_clocks",
+      "fan"
+    ],
+    "nvpmodel_models": [
+      {
+        "id": 0,
+        "name": "MAXN",
+        "requires_reboot": false
+      },
+      {
+        "id": 1,
+        "name": "MAXN SUPER",
+        "requires_reboot": false
+      },
+      {
+        "id": 2,
+        "name": "7W",
+        "requires_reboot": true
+      }
+    ],
+    "gpu_available": true,
+    "family": "p3834",
+    "jetson_clocks": true
+  }
+}

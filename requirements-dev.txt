@@ -1,0 +1,27 @@
+# Developer environment — THE one .venv (scripts/dev-env.sh).
+#
+# Unified on the CURRENT supported HA: `pytest-homeassistant` is the
+# core-owned test package (phcc is deprecated) and pins the exact homeassistant
+# + pytest generation it pairs with. The agent's dev extras resolve cleanly
+# inside the same env (aiohttp 3.14, pytest 9) — one venv runs both suites.
+#
+# The 2025.1 support floor is a separate CI leg: requirements-floor.txt
+# (phcc-based) — never installed here.
+#
+# Mirrored by the GitHub CI "HA latest suite" leg — change both together.
+pytest-homeassistant==2026.12.3
+
+# Frontend assets for the integration's `frontend` dependency (BYO-frontend:
+# serves the embedded dashboard card via StaticPathConfig/add_extra_js_url).
+# Matches `homeassistant/components/frontend/manifest.json` for 2026.12.3.
+home-assistant-frontend==20261125.7
+
+# Device-parity pin: the jetson_stats minor the agent targets and every
+# managed host runs (jtop 7.2.x semantics are baked into the recorded
+# fixtures and the stats-fallback paths). jtop is device-only — this pin
+# exists for local authoring/inspection, no CI step imports it.
+jetson-stats==7.2.2
+
+# Deliberately floating; the agent dev extras floor them (ruff>=0.6, mypy>=1.11).
+mypy
+ruff

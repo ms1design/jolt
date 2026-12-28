@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://github.com/ms1design/jolt/tree/main/docs
+    about: Setup, cards, architecture, token economics — check before filing.
+  - name: Troubleshooting
+    url: https://github.com/ms1design/jolt#troubleshooting
+    about: Common failure modes and the agent doctor subcommand.

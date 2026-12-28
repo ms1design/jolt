@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "jolt-agent v1 API payloads",
+  "description": "Contract schema for the two read payloads of the agent v1 API: GET /api/v1/identity (identityPayload) and GET /api/v1/status (statusPayload). Shared by the client test suite (goldens) and the HA integration test suite so contract drift is impossible. Validate a single payload kind via the $defs refs; the root accepts either payload (they are mutually exclusive).",
+  "type": "object",
+  "oneOf": [
+    { "$ref": "#/$defs/identityPayload" },
+    { "$ref": "#/$defs/statusPayload" }
+  ],
+  "$defs": {
+    "semver": {
+      "description": "Plain X.Y.Z version string (single-sourced from jolt_agent.__version__).",
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "problemObject": {
+      "description": "problem+json error body: {code, message, retryable}.",
+      "type": "object",
+      "required": ["code", "message", "retryable"],
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" },
+        "retryable": { "type": "boolean" }
+      }
+    },
+    "capabilities": {
+      "description": "Aggregated provider capabilities. The three aggregate keys are always present; provider-specific extras (family, gpu_available, jetson_clocks, ...) pass through and stay loose-typed for forward compatibility.",
+      "type": "object",
+      "required": ["providers", "controls", "nvpmodel_models"],
+      "properties": {
+        "providers": { "type": "array", "items": { "type": "string" } },
+        "controls": { "type": "array", "items": { "type": "string" } },
+        "nvpmodel_models": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "integer" },
+              "name": { "type": "string" },
+              "requires_reboot": { "type": "boolean" }
+            }
+          }
+        },
+        "family": { "type": ["string", "null"] },
+        "gpu_available": { "type": "boolean" },
+        "jetson_clocks": { "type": ["boolean", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "sectionValue": {
+      "description": "A served snapshot section: the section payload object, or null when no provider could fill it (null per section + errors map entry).",
+      "type": ["object", "null"]
+    },
+    "identityPayload": {
+      "description": "GET /api/v1/identity: the resolved device identity plus the change rev and the capability snapshot. Empty Module / unknown P-Number yields null module — never an error.",
+      "type": "object",
+      "required": ["agent_semver", "device_id", "sources", "rev", "capabilities"],
+      "properties": {
+        "agent": { "$ref": "#/$defs/semver" },
+        "agent_semver": {
+          "$ref": "#/$defs/semver",
+          "description": "Version-negotiation field: the integration requires the same minor."
+        },
+        "module": { "type": ["string", "null"] },
+        "model": { "type": ["string", "null"] },
+        "p_number": { "type": ["string", "null"] },
+        "serial": { "type": ["string", "null"] },
+        "soc": { "type": ["string", "null"] },
+        "l4t": { "type": ["string", "null"] },
+        "jetpack": { "type": ["string", "null"] },
+        "dgx_release": { "type": "string", "description": "First line of /etc/dgx-release (DGX Spark fallback B)." },
+        "gpu_name": { "type": "string", "description": "nvidia-smi GPU name (DGX Spark fallback B, e.g. GB10)." },
+        "sources": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Identity chain steps that answered, in order."
+        },
+        "device_id": { "type": "string", "minLength": 1 },
+        "rev": { "type": "integer", "minimum": 1, "description": "Bumped when a refresh changes the identity; clients re-read capabilities on change." },
+        "capabilities": { "$ref": "#/$defs/capabilities" }
+      },
+      "additionalProperties": true
+    },
+    "statusPayload": {
+      "description": "GET /api/v1/status: meta + per-section snapshot + errors map. The section set is the union of what providers emit today (providers.base.SECTIONS plus jtop extras riding inside sections); unknown sections stay null without an error entry. additionalProperties is deliberate on both 'sections' and 'stats'-style payloads: forward compatibility for new sections and jtop passthrough keys.",
+      "type": "object",
+      "required": ["meta", "sections", "errors"],
+      "properties": {
+        "meta": {
+          "type": "object",
+          "required": ["agent", "device_id", "uptime", "interval", "capabilities"],
+          "properties": {
+            "agent": { "$ref": "#/$defs/semver" },
+            "device_id": { "type": "string", "minLength": 1 },
+            "uptime": { "type": "number", "minimum": 0 },
+            "interval": { "type": "number", "exclusiveMinimum": 0 },
+            "capabilities": { "$ref": "#/$defs/capabilities" }
+          },
+          "additionalProperties": true
+        },
+        "sections": {
+          "type": "object",
+          "description": "Known canonical sections; values are the section payload or null. New section names are accepted (forward compat).",
+          "properties": {
+            "stats": { "description": "jtop tegrastats-style passthrough — keys are arbitrary (labels like 'CPU1', 'Temp cpu', 'nvp model'); only the container shape is contract.", "type": ["object", "null"] },
+            "cpu": { "type": ["object", "null"] },
+            "gpu": { "type": ["object", "null"] },
+            "engines": { "type": ["object", "null"] },
+            "memory": { "type": ["object", "null"] },
+            "temperature": { "type": ["object", "null"] },
+            "power": { "type": ["object", "null"] },
+            "fan": { "type": ["object", "null"] },
+            "disk": { "type": ["object", "null"] },
+            "board": { "type": ["object", "null"] }
+          },
+          "additionalProperties": { "$ref": "#/$defs/sectionValue" }
+        },
+        "errors": {
+          "type": "object",
+          "description": "Per-section problem+json entries for sections no provider could fill. Absent section names never appear here.",
+          "additionalProperties": { "$ref": "#/$defs/problemObject" }
+        },
+        "diagnostics": {
+          "type": "object",
+          "description": "Operator-visible health surface: the mDNS advertisement health plus the bearer-token file permission mode. OPTIONAL/additive — older agents never emit it and consumers must tolerate its absence; 'jolt-agent doctor' reports the same facts out-of-process.",
+          "properties": {
+            "mdns": { "type": "object", "additionalProperties": true },
+            "token_mode": { "type": "string" }
+          },
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+}

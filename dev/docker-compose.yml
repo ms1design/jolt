@@ -1,0 +1,136 @@
+# Disposable HA dev stack (docker compose) + Playwright e2e
+#
+# Two services:
+#   ha     — official Home Assistant image (pinned tag; NOT 2026.4.1, which
+#            shipped the `--script check_config` regression). The jolt
+#            integration is bind-mounted from the repo; its own www/ folder
+#            (custom_components/jolt/www/jolt-ha-card.js) is served by the
+#            integration at /jolt/jolt-ha-card.js. No healthcheck exists in
+#            the image — we probe GET /manifest.json ourselves and
+#            dev/prepare.py adds the second stage (WS config state RUNNING).
+#   agent  — the REAL jolt-agent (editable install of client/), --dev mode,
+#            bearer token shared with the HA config entry via JOLT_AGENT_TOKEN.
+#            No jtop on the container: the agent's stub providers serve
+#            ping/identity/status, which is exactly what the tests assert.
+#
+# Runbook (see dev/README.md):
+#   python3 dev/prepare.py --fresh
+#   docker compose -f dev/docker-compose.yml up -d
+#   python3 dev/prepare.py
+#   (cd e2e && npm ci && npx playwright install chromium && npm test)
+#   docker compose -f dev/docker-compose.yml down -v
+
+name: jolt-dev
+
+services:
+  ha:
+    image: ghcr.io/home-assistant/home-assistant:${HA_TAG:-2026.12.2}
+    # Loopback-only publish: the stack is a local test fixture, never a
+    # service exposure (secrets/hygiene discipline).
+    ports:
+      - "127.0.0.1:${HA_PORT:-8123}:8123"
+    # The agent now runs with network_mode: host, so the
+    # config entry's "agent" host must resolve to the HOST as seen from a
+    # bridge container — the docker bridge gateway, via the daemon-resolved
+    # host-gateway alias (no hardcoded IP, no entry/prepare.py changes).
+    extra_hosts:
+      - "agent:host-gateway"
+    volumes:
+      - ./ha-config:/config
+      # Integration source, read-only: HA tolerates a ro custom_components
+      # tree (__pycache__ writes are skipped). Code changes need a container
+      # restart anyway (the door's hard rule).
+      - ../custom_components/jolt:/config/custom_components/jolt:ro
+      # The built card bundle is committed at
+      # custom_components/jolt/www/jolt-ha-card.js (synced by the frontend
+      # build) and served by the integration itself (BYO-frontend).
+    # Docs-recommended stop timeout so Docker doesn't SIGKILL HA mid-DB-close.
+    stop_grace_period: 60s
+    depends_on:
+      agent:
+        condition: service_healthy
+    healthcheck:
+      # Stage 1 of the two-stage readiness gate: HTTP + frontend registered.
+      # Stage 2 (fully booted, WS RUNNING) is prepare.py's job — /manifest.json
+      # answers before all config entries load.
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request as u; u.urlopen('http://127.0.0.1:8123/manifest.json', timeout=3)\"",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 120s
+
+  agent:
+    image: python:3.13-slim
+    # Dev-only: the drop_caches root-direct rung (S2) needs a writable
+    # /proc/sys/vm — Docker mounts it read-only by default. Never ship this.
+    privileged: true
+    # Dev identity == host identity: the agent honestly
+    # reports platform.node() + the primary LAN-route IP (UDP-connect
+    # trick) — i.e. what its HOST sees. In a bridge container that was the
+    # container id + docker-bridge address; host networking puts the agent
+    # in the host's netns (the route trick then sees the host's LAN) and
+    # the explicit hostname aligns UTS. Per-machine override via dev/.env
+    # (JOLT_DEV_HOSTNAME=...). Consequence: 8720 listens on the host's
+    # interfaces (token auth still enforced; dev stack only). The HA side
+    # resolves the entry's "agent" host via its extra_hosts alias.
+    network_mode: host
+    hostname: ${JOLT_DEV_HOSTNAME:-jolt-dev-host}
+    environment:
+      # Shared with the HA config entry (prepare.py reads the same env/flag).
+      # Required at agent start (loud refusal in the command below) so
+      # non-start compose subcommands (down/ps/config) still work unset.
+      JOLT_AGENT_TOKEN: ${JOLT_AGENT_TOKEN:-}
+      # host1x actmon overlay root (see volumes) — the bind lands here.
+      JOLT_ACTMON_DIR: /mnt/actmon
+      # Host NVML lib dir (Debian multiarch path) — the codec-utilization
+      # probe loads libnvidia-ml.so.1 from here; pynvml does a plain
+      # CDLL so the dir must be on the loader path.
+      LD_LIBRARY_PATH: /usr/lib/aarch64-linux-gnu/nvidia
+    volumes:
+      - ../client:/repo/client:ro
+      # Full-fidelity jtop provider on the Thor dev host: the host service
+      # owns /run/jtop.sock and the host's jetson_stats install is
+      # bind-mounted (client/server versions must match — the installer's
+      # align step keeps them equal on real devices; here, recreate the
+      # container after ANY host pip upgrade: bind mounts pin the dir
+      # inode, and pip's rm+recreate leaves the stale tree visible).
+      # Dev-only; production installs run on the device itself.
+      - /run/jtop.sock:/run/jtop.sock
+      - /usr/local/lib/python3.12/dist-packages/jtop:/opt/jtop-lib/jtop:ro
+      # host1x actmon (engine-load overlay): bind OUTSIDE /sys — the slim
+      # image has no /sys/kernel/debug to mountpoint into; JOLT_ACTMON_DIR
+      # points the overlay at the bind. Read-only; agent runs as root here.
+      - /sys/kernel/debug/tegra-host1x/actmon:/mnt/actmon:ro
+      # Host NVML library — feeds the agent's codec-utilization probe
+      # (production devices get pynvml transitively via jetson-stats).
+      - /usr/lib/aarch64-linux-gnu/nvidia:/usr/lib/aarch64-linux-gnu/nvidia:ro
+      # The agent decodes the device profile catalog and the
+      # FAN_DEFAULT_PROFILE from the REAL nvfancontrol conf at runtime —
+      # the dev host owns it (production: the device's own /etc).
+      - /etc/nvfancontrol.conf:/etc/nvfancontrol.conf:ro
+    # Editable install, then serve. --dev prints the token (masked by the
+    # env override anyway); stub providers keep the API surface alive without
+    # jtop. mDNS self-disables (zeroconf is an optional extra, absent here).
+    command:
+      - bash
+      - -lc
+      - |
+        : "$${JOLT_AGENT_TOKEN:?JOLT_AGENT_TOKEN must be set (see dev/README.md)}"
+        pip install --no-cache-dir -e /repo/client nvidia-ml-py
+        export PYTHONPATH=/opt/jtop-lib$${PYTHONPATH:+:$PYTHONPATH}
+        exec jolt-agent serve --port 8720 --dev --state-dir /var/lib/jolt-agent
+    healthcheck:
+      # TCP-open gate; pip install + boot fits the start_period.
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import socket; socket.create_connection(('127.0.0.1', 8720), 3)\"",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 120s

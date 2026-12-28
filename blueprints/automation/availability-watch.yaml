@@ -1,0 +1,130 @@
+# Availability watch — the fleet pager.
+#
+# Notifies when watched jolt entities go unavailable/unknown (agent down,
+# device rebooted, network flap) and again when they come back. Works for a
+# single device or the whole cluster: just point it at the entities.
+#
+# Requires the jolt integration.
+# version 1.0.0 — jolt https://github.com/ms1design/jolt
+blueprint:
+  name: Jolt · availability watch
+  description: |
+    <center><b>⚡ Jolt — Availability Watch</b><br>by <b>ms1design</b> · <a href="https://github.com/ms1design/jolt">github.com/ms1design/jolt</a></center>
+
+    The fleet pager: when watched jolt entities go silent — agent down, device rebooted, network
+    flap, power gone — you get one actionable notice per entity after a patience window, and a
+    confirmation when it reports again. Point it at the entities that matter most (power,
+    temperatures, the update entity) and forget about polling dashboards.
+
+    <details>
+    <summary><b>How it behaves</b></summary>
+
+    - **Down** — any watched entity in `unavailable`/`unknown` continuously for *Minutes
+      unavailable* pages with the entity's friendly name.
+    - **Recovery** — the first real state after silence; `unavailable→unknown` transitions are
+      deliberately not "recovery" — only a genuine reading notifies, and only when *Notify on
+      recovery* is on.
+    - **Per-entity precision** — the message names the exact entity; watch as many as you like,
+      each failing entity pages on its own schedule.
+
+    </details>
+
+    <details>
+    <summary><b>Inputs</b></summary>
+
+    - **Entities to watch** — any jolt entities; multiple. Required.
+    - **Minutes unavailable** — 1–120, default 5; long enough to ride a reboot, short enough to
+      matter.
+    - **Notify targets / recovery toggle** — standard.
+
+    </details>
+
+    <details>
+    <summary><b>Good to know</b></summary>
+
+    - `unavailable` ≠ a value you dislike: sensors keep their last reading while the agent is
+      up; this fires on true silence only.
+    - During agent upgrades the update entity goes briefly unavailable — size the window above
+      your upgrade's restart budget, or expect a page per upgrade.
+    - The natural complement to *Thermal/Power*: those watch values, this watches presence.
+
+    </details>
+
+    ---
+    <center>⚡ <a href="https://github.com/ms1design/jolt#readme">README</a> · <a href="https://github.com/ms1design/jolt/issues">Issues</a> · <a href="https://github.com/ms1design/jolt/discussions">Discussions</a> · <a href="https://github.com/ms1design/jolt/blob/main/blueprints/automation">More blueprints</a></center>
+  domain: automation
+  author: ms1design
+  source_url: https://github.com/ms1design/jolt/blob/main/blueprints/automation/availability-watch.yaml
+  input:
+    watched:
+      name: Entities to watch
+      description: Any jolt entities; the more central (power, temperatures), the better.
+      selector:
+        entity:
+          integration: jolt
+          multiple: true
+    for_minutes:
+      name: Minutes unavailable before alerting
+      selector:
+        number:
+          min: 1
+          max: 120
+          step: 1
+          unit_of_measurement: min
+          mode: box
+      default: 5
+    notify_targets:
+      name: Notify
+      selector:
+        entity:
+          multiple: true
+          domain: notify
+      default: []
+    notify_recovery:
+      name: Notify on recovery
+      selector:
+        boolean:
+      default: true
+mode: single
+trigger:
+  - platform: state
+    id: down
+    entity_id: !input watched
+    to: ["unavailable", "unknown"]
+    for:
+      minutes: !input for_minutes
+  - platform: state
+    id: up
+    entity_id: !input watched
+    from: ["unavailable", "unknown"]
+variables:
+  entity_name: "{{ trigger.to_state.name }}"
+action:
+  - choose:
+      - conditions: "{{ trigger.id == 'down' }}"
+        sequence:
+          - variables:
+              notify_targets: !input notify_targets
+          - condition: template
+            value_template: "{{ notify_targets | length > 0 }}"
+          - action: notify.send_message
+            target:
+              entity_id: !input notify_targets
+            data:
+              title: "Device unreachable"
+              message: "{{ entity_name }} has been unavailable for a while — agent, network or power?"
+      - conditions: "{{ trigger.id == 'up' }}"
+        sequence:
+          - variables:
+              notify_targets: !input notify_targets
+              notify_recovery: !input notify_recovery
+          - condition: template
+            value_template: "{{ notify_recovery and notify_targets | length > 0 }}"
+          - condition: template
+            value_template: "{{ trigger.to_state.state not in ['unavailable', 'unknown', 'none'] }}"
+          - action: notify.send_message
+            target:
+              entity_id: !input notify_targets
+            data:
+              title: "Device back online"
+              message: "{{ entity_name }} is reporting again ({{ trigger.to_state.state }})."

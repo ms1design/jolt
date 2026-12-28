@@ -1,0 +1,47 @@
+/*
+ * jolt-agent polkit ruleset — installed by the installer
+ * to /etc/polkit-1/rules.d/50-jolt-agent.rules (0644, root).
+ *
+ * Grants the unprivileged `jolt-agent` system user:
+ *   1. logind power actions (poweroff / reboot / suspend). The
+ *      `-multiple-sessions` variants are MANDATORY: logind selects them
+ *      whenever more than one session is active, and a missing variant
+ *      fails silently. (Ubuntu 24.04 base-rule quirk: verify on hardware,
+ *      verify on hardware.)
+ *   2. org.freedesktop.systemd1.manage-units for nvfancontrol.service —
+ *      manual fan speed stops the daemon, profile changes restart it — and
+ *      for jolt-agent.service itself: the self-upgrade flips the
+ *      release symlink and restarts its own unit (staged swap).
+ *
+ * Everything else stays untouched: no generic manage-units, no host/session
+ * grants. `sudo -n` privilege for nvpmodel/jetson_clocks/drop-caches lives
+ * in the sudoers snippet, not here (no polkit verb exists for those).
+ */
+polkit.addRule(function (action, subject) {
+    if (subject.user !== "jolt-agent") {
+        return undefined;
+    }
+
+    var powerActions = [
+        "org.freedesktop.login1.power-off",
+        "org.freedesktop.login1.power-off-multiple-sessions",
+        "org.freedesktop.login1.reboot",
+        "org.freedesktop.login1.reboot-multiple-sessions",
+        "org.freedesktop.login1.suspend",
+        "org.freedesktop.login1.suspend-multiple-sessions"
+    ];
+    if (powerActions.indexOf(action.id) !== -1) {
+        return polkit.Result.YES;
+    }
+
+    var managedUnits = ["nvfancontrol.service", "jolt-agent.service"];
+    if (
+        action.id === "org.freedesktop.systemd1.manage-units" &&
+        action.details &&
+        managedUnits.indexOf(action.details.unit) !== -1
+    ) {
+        return polkit.Result.YES;
+    }
+
+    return undefined;
+});

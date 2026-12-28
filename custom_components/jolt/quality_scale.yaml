@@ -1,0 +1,78 @@
+# The self-assessment against the 54-rule quality scale
+# (contributors.home-assistant.io/core/quality-scale/rules/).
+#
+# Custom integrations are the unscored `custom` tier — this file is the
+# honest ledger, not a gate: statuses done / todo, exempt carries the why.
+# Gold/Silver gaps are tracked here on purpose; close them before any
+# core-contribution attempt (the tier gating IS enforced there).
+
+rules:
+  # ------------------------------------------------------------- Bronze
+  action-setup: done # no actions exposed; nothing to mis-register
+  appropriate-polling: done
+  brands: done # in-tree brand/ (2026.3+ convention; brands repo is core-only)
+  common-modules: done # coordinator.py + entity.py
+  config-flow: done
+  config-flow-test-coverage: done
+  dependency-transparency: done # aiohttp only, public CI
+  docs-actions:
+    status: exempt
+    comment: the integration exposes no actions
+  docs-conditions:
+    status: exempt
+    comment: the integration exposes no template conditions
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done # README ¶Uninstalling — entry + agent
+  docs-triggers:
+    status: exempt
+    comment: the integration exposes no template triggers
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done # the flow pings + pulls identity first
+  test-before-setup: done # ConfigEntryNotReady on unreachable agent
+  unique-config-entry: done # unique_id == agent device id; abort if taken
+
+  # ------------------------------------------------------------- Silver
+  action-exceptions:
+    status: exempt
+    comment: no actions to raise from
+  config-entry-unloading: done
+  docs-configuration-parameters: done # docs/device-configuration.md
+  docs-installation-parameters: done
+  entity-unavailable: done
+  integration-owner: done # manifest codeowners
+  log-when-unavailable: done # coordinator logs once per loss/recovery flip
+  parallel-updates: done # PARALLEL_UPDATES = 0 — coordinator cache reads
+  reauthentication-flow: done # 401 -> token-only reauth flow
+  test-coverage: done # every module ≥95% (coverage ratchet in CI)
+
+  # --------------------------------------------------------------- Gold
+  devices: done
+  diagnostics: done # redacted, standard hook
+  discovery: done # _jolt._tcp.local zeroconf + confirm flow
+  discovery-update-info: done # zeroconf re-announce updates host/port in place
+  docs-data-update: done # intervals + sse/poll documented
+  docs-examples: done # README automation examples
+  docs-known-limitations: done # README ¶Known limitations
+  docs-supported-devices: done # the device matrix
+  docs-supported-functions: done # README entity-map table
+  docs-troubleshooting: done # README ¶Troubleshooting
+  docs-use-cases: done # README ¶Use cases
+  dynamic-devices: done # section-driven entities come and go live
+  entity-category: done
+  entity-device-class: done
+  entity-disabled-by-default: done
+  entity-translations: done # translation_key per static entity; icons.json mirrors
+  exception-translations: done # user-facing raises carry translation_key (update flow)
+  icon-translations: done # icons.json; _attr_icon kept as fallback
+  reconfiguration-flow: done
+  repair-issues: done
+  stale-devices: done # cluster devices cleaned; registry removal native
+
+  # ----------------------------------------------------------- Platinum
+  async-dependency: done
+  inject-websession: done # async_create_clientsession injected into the api client
+  strict-typing: done # mypy strict, clean; mypy.ini owns the gate

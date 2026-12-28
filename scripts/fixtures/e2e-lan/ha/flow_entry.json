@@ -1,0 +1,26 @@
+{
+  "flow_id": "e2e-flow-01",
+  "handler": "jolt",
+  "title": "Jetson e2e-device-01",
+  "type": "create_entry",
+  "version": 1,
+  "result": {
+    "created_at": 1765500000.0,
+    "entry_id": "e2e-entry-01",
+    "domain": "jolt",
+    "modified_at": 1765500000.0,
+    "title": "Jetson e2e-device-01",
+    "source": "user",
+    "state": "loaded",
+    "supports_options": true,
+    "supports_remove_device": true,
+    "supports_unload": true,
+    "supports_reconfigure": false,
+    "pref_disable_new_entities": false,
+    "pref_disable_polling": false,
+    "disabled_by": null,
+    "reason": null,
+    "error_reason_translation_key": null,
+    "error_reason_translation_placeholders": null
+  }
+}

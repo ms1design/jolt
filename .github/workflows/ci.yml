@@ -1,0 +1,96 @@
+name: CI
+
+# The quality gate for GitHub-hosted development: the same pins
+# (requirements-dev.txt), the same suites, Python 3.14 — the interpreter
+# HA 2026.3+ requires.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ruff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install ruff
+      - run: ruff check custom_components tests conftest.py client
+      - run: ruff format --check custom_components tests conftest.py client
+      - name: Translation mirror (strings.json == translations/en.json)
+        run: python scripts/check-translations.py
+
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # Single leg by contract: HA 2026.3+ requires 3.14, and the
+        # repo-root mypy config targets it. The agent's own support matrix
+        # lives in the python-agent job below.
+        python-version: ["3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install the pinned dev env
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --no-cache-dir \
+            -e 'client[dev]' -r requirements-dev.txt
+      - name: Integration suite
+        run: .venv/bin/python -m pytest tests/ -q
+      - name: Integration types (mypy, repo-root config)
+        run: .venv/bin/mypy
+
+  python-agent:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # The agent's declared floor (client/pyproject.toml
+        # requires-python >=3.10): 3.10 = JetPack 6 / Ubuntu 22.04 device
+        # Python, 3.12 = DGX OS 7.x, 3.14 = current. HA-free env by
+        # contract — the agent suite is plugin-free (see the addopts note
+        # in client/pyproject.toml), and homeassistant needs >=3.13, so
+        # only client[dev] installs here.
+        python-version: ["3.10", "3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install the agent dev env (HA-free by contract)
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --no-cache-dir -e 'client[dev]'
+      - name: Agent suite
+        working-directory: client
+        run: ../.venv/bin/python -m pytest -q
+      - name: Agent types
+        working-directory: client
+        run: ../.venv/bin/python -m mypy jolt_agent
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm --prefix frontend ci
+      - run: npm --prefix frontend run lint
+      - run: npm --prefix frontend run typecheck
+      - run: npm --prefix frontend test -- --run
+      - run: npm --prefix frontend run build
+      - name: Bundle exists
+        run: test -s frontend/dist/jolt-ha-card.js
+      - name: Embedded card matches committed copy
+        run: git diff --exit-code -- custom_components/jolt/www/jolt-ha-card.js

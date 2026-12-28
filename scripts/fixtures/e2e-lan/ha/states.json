@@ -1,0 +1,44 @@
+[
+  {
+    "entity_id": "sensor.orin_nx_cpu_utilization",
+    "state": "12.5",
+    "attributes": {
+      "friendly_name": "Orin NX cpu utilization",
+      "unit_of_measurement": "%",
+      "device_class": null,
+      "state_class": "measurement"
+    },
+    "last_changed": "2026-12-13T00:00:00+00:00",
+    "last_reported": "2026-12-13T00:00:00+00:00",
+    "last_updated": "2026-12-13T00:00:00+00:00",
+    "context": {"id": "e2e-cpu", "parent_id": null, "user_id": null}
+  },
+  {
+    "entity_id": "sensor.orin_nx_gpu_utilization",
+    "state": "8.0",
+    "attributes": {
+      "friendly_name": "Orin NX gpu utilization",
+      "unit_of_measurement": "%",
+      "device_class": null,
+      "state_class": "measurement"
+    },
+    "last_changed": "2026-12-13T00:00:00+00:00",
+    "last_reported": "2026-12-13T00:00:00+00:00",
+    "last_updated": "2026-12-13T00:00:00+00:00",
+    "context": {"id": "e2e-gpu", "parent_id": null, "user_id": null}
+  },
+  {
+    "entity_id": "sensor.orin_nx_temperature_cpu",
+    "state": "45.0",
+    "attributes": {
+      "friendly_name": "Orin NX temperature cpu",
+      "unit_of_measurement": "°C",
+      "device_class": "temperature",
+      "state_class": "measurement"
+    },
+    "last_changed": "2026-12-13T00:00:00+00:00",
+    "last_reported": "2026-12-13T00:00:00+00:00",
+    "last_updated": "2026-12-13T00:00:00+00:00",
+    "context": {"id": "e2e-temp", "parent_id": null, "user_id": null}
+  }
+]

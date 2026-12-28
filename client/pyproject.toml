@@ -1,0 +1,99 @@
+# SPDX-FileCopyrightText: 2026 Mieszko Syty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# This file is part of jolt-agent, free software: you can redistribute
+# it and/or modify it under the terms of the GNU Affero General Public
+# License as published by the Free Software Foundation, either version 3
+# of the License, or (at your option) any later version.
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jolt-agent"
+description = "On-device monitoring agent for NVIDIA Jetson / DGX Spark hosts (Home Assistant companion)."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Mieszko Syty", email = "mieszko@ms1design.pl" }]
+keywords = ["home-assistant", "jetson", "dgx-spark", "spark", "gpu", "jtop", "monitoring", "nvidia"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: No Input/Output (Daemon)",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: System :: Monitoring",
+]
+dynamic = ["version"]
+dependencies = ["aiohttp>=3.12,<4"]
+
+[project.urls]
+Homepage = "https://github.com/ms1design/jolt"
+Repository = "https://github.com/ms1design/jolt"
+Issues = "https://github.com/ms1design/jolt/issues"
+Changelog = "https://github.com/ms1design/jolt/releases"
+
+[project.optional-dependencies]
+zeroconf = ["zeroconf>=0.131"]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "jsonschema>=4.21", # golden schema validation (skip-guard lifts in CI)
+    "pytest-cov>=5", # coverage artifact (CI)
+]
+
+[tool.coverage.run]
+source = ["jolt_agent"]
+
+[tool.coverage.report]
+# Ratchet, not gate — track >=85 %, don't fail the build on it.
+# fail_under = 85
+
+[project.scripts]
+jolt-agent = "jolt_agent.__main__:main"
+
+[tool.hatch.version]
+path = "jolt_agent/__init__.py"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "N",    # pep8-naming
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "ANN",  # flake8-annotations
+    "SIM",  # flake8-simplify
+    "C4",   # flake8-comprehensions
+    "RET",  # flake8-return
+    "ARG",  # flake8-unused-arguments
+    "PTH",  # flake8-use-pathlib
+    "RUF",  # ruff-specific rules
+]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# The HA test plugin (pytest_homeassistant) is global-once-installed: its
+# socket-block and lingering-task hygiene target HA-core tests and break
+# the agent's real-socket loopback fixtures. The agent suite is
+# plugin-free by contract (CI never installs HA) — disable it here so the
+# unified dev venv behaves exactly like CI's agent matrix.
+addopts = "-p no:pytest_homeassistant"

@@ -1,0 +1,153 @@
+# Cluster link watch — the QSFP backplane is a component too.
+#
+# Fires when a jolt cluster interconnect link (or any link-speed sensor)
+# drops below the expected rate for a while — degraded cable, re-negotiated
+# lanes, a member about to fall out — and clears on recovery.
+#
+# Requires the jolt integration with a formed cluster.
+# version 1.0.0 — jolt https://github.com/ms1design/jolt
+blueprint:
+  name: Jolt · cluster link watch
+  description: |
+    <center><b>⚡ Jolt — Cluster Link Watch</b><br>by <b>ms1design</b> · <a href="https://github.com/ms1design/jolt">github.com/ms1design/jolt</a></center>
+
+    The QSFP backplane is a component too: when a cluster interconnect link drops under its
+    expected rate — a degraded cable, re-negotiated lanes, a member about to fall out — this
+    pages with the link, the rate, and the likely fix. Recovery clears it once the link holds.
+
+    <details>
+    <summary><b>How it behaves</b></summary>
+
+    - **Slow link** — any selected link-speed sensor under *Expected minimum* for *Minutes below*
+      → one notice per offending link, rate included.
+    - **Healthy again** — above *Recovery level* (kept under the minimum so a boundary link
+      cannot flap the two states) for 5 minutes: optional all-clear per link.
+    - **Per-link granularity** — every sensor is triggered and named independently; a partially
+      degraded fabric pages once per bad link, not once per cluster.
+
+    </details>
+
+    <details>
+    <summary><b>Inputs</b></summary>
+
+    - **Link speed sensors** — the cluster's interlink/interconnect Mb/s sensors. Required.
+    - **Expected minimum / recovery** — Mb/s; defaults 100000 / 90000 (a 200 Gb/s link at half
+      width is 100000).
+    - **Minutes below / recovery** — default 5 for the alarm; recovery holds 5 min fixed.
+    - **Notify targets / recovery toggle** — standard.
+
+    </details>
+
+    <details>
+    <summary><b>Good to know</b></summary>
+
+    - Non-numeric states never trigger; a link that disappears entirely is availability-watch
+      territory, this one judges rate only.
+    - Members that drop offline remove their sensor from the cluster card but keep their last
+      speed here until the entity itself goes unavailable.
+    - Physical layer first: reseat the cable/adapter before blaming the switch — the message
+      says exactly that.
+
+    </details>
+
+    ---
+    <center>⚡ <a href="https://github.com/ms1design/jolt#readme">README</a> · <a href="https://github.com/ms1design/jolt/issues">Issues</a> · <a href="https://github.com/ms1design/jolt/discussions">Discussions</a> · <a href="https://github.com/ms1design/jolt/blob/main/blueprints/automation">More blueprints</a></center>
+  domain: automation
+  author: ms1design
+  source_url: https://github.com/ms1design/jolt/blob/main/blueprints/automation/cluster-link-watch.yaml
+  input:
+    link_sensors:
+      name: Link speed sensors
+      description: Jolt interlink/interconnect speed sensors (Mb/s).
+      selector:
+        entity:
+          integration: jolt
+          multiple: true
+    min_mbps:
+      name: Expected minimum (Mb/s)
+      description: Alert when a link runs under this. A 200 Gb/s link at half width is 100000.
+      selector:
+        number:
+          min: 100
+          max: 400000
+          step: 100
+          unit_of_measurement: Mb/s
+          mode: box
+      default: 100000
+    recover_mbps:
+      name: Recovery level (Mb/s)
+      description: The all-clear fires above this; keep it under the minimum so a link at the boundary cannot flap.
+      selector:
+        number:
+          min: 100
+          max: 400000
+          step: 100
+          unit_of_measurement: Mb/s
+          mode: box
+      default: 90000
+    for_minutes:
+      name: Minutes below minimum
+      selector:
+        number:
+          min: 1
+          max: 120
+          step: 1
+          unit_of_measurement: min
+          mode: box
+      default: 5
+    notify_targets:
+      name: Notify
+      selector:
+        entity:
+          multiple: true
+          domain: notify
+      default: []
+    notify_recovery:
+      name: Notify on recovery
+      selector:
+        boolean:
+      default: true
+mode: single
+trigger:
+  - platform: numeric_state
+    id: slow
+    entity_id: !input link_sensors
+    below: !input min_mbps
+    for:
+      minutes: !input for_minutes
+  - platform: numeric_state
+    id: healthy
+    entity_id: !input link_sensors
+    above: !input recover_mbps
+    for:
+      minutes: 5
+variables:
+  link: "{{ trigger.to_state.name }}"
+  speed: "{{ trigger.to_state.state }}"
+action:
+  - choose:
+      - conditions: "{{ trigger.id == 'slow' }}"
+        sequence:
+          - variables:
+              notify_targets: !input notify_targets
+          - condition: template
+            value_template: "{{ notify_targets | length > 0 }}"
+          - action: notify.send_message
+            target:
+              entity_id: !input notify_targets
+            data:
+              title: "Cluster link degraded"
+              message: "{{ link }} is down to {{ speed }} Mb/s — check the QSFP cable/adapter."
+      - conditions: "{{ trigger.id == 'healthy' }}"
+        sequence:
+          - variables:
+              notify_targets: !input notify_targets
+              notify_recovery: !input notify_recovery
+          - condition: template
+            value_template: "{{ notify_recovery and notify_targets | length > 0 }}"
+          - action: notify.send_message
+            target:
+              entity_id: !input notify_targets
+            data:
+              title: "Cluster link healthy"
+              message: "{{ link }} is back to full rate ({{ speed }} Mb/s)."

@@ -1,0 +1,212 @@
+# Ambient fan coach — the fan curve reacts to the weather, not just the die.
+#
+# Holds the jolt fan at the lowest duty that keeps the device at target:
+# a proportional band around the target temperature, plus an extra boost
+# while the outdoor sensor reads hot (heatwaves degrade the same heatsink).
+#
+# Requires the jolt integration and a jolt-controlled fan
+# (DGX Spark fans are EC-owned and read-only; this blueprint targets Jetson fans).
+# version 1.0.0 — jolt https://github.com/ms1design/jolt
+blueprint:
+  name: Jolt · ambient fan coach
+  description: |
+    <center><b>⚡ Jolt — Ambient Fan Coach</b><br>by <b>ms1design</b> · <a href="https://github.com/ms1design/jolt">github.com/ms1design/jolt</a></center>
+
+    A fan curve with weather sense: holds the jolt fan at the lowest duty that keeps the die at
+    target, and adds a proportional boost while the outdoor sensor reads hot — the same heatsink
+    cools worse in a heatwave, so the curve steepens with the weather instead of waiting for the
+    die to soak.
+
+    <details>
+    <summary><b>How it behaves</b></summary>
+
+    - **Proportional band** — `duty = clamp(min, max, min + (device_temp − target) × gain)`.
+      Below target the fan idles at minimum; every degree above adds *gain* percent.
+    - **Heat boost** — while the outdoor sensor (optional) exceeds *hot threshold*, the duty gets
+      `Δoutdoor × boost-per-°C` extra, on top of the proportional term.
+    - **Anti-chatter** — the duty is applied only when it differs from the fan's current
+      `percentage` by at least *Apply when change ≥*; otherwise the trigger passes silently.
+    - **Trigger** — the device temperature sensor's state changes; outdoor changes take effect on
+      the next device reading (temperatures move constantly in practice).
+
+    </details>
+
+    <details>
+    <summary><b>Inputs</b></summary>
+
+    - **Device temperature** — the jolt sensor to hold at target (Tj or GPU temp recommended).
+    - **Outdoor temperature** — any entity with a temperature state; leave empty for a
+      weather-blind curve.
+    - **Fan** — the jolt fan entity (duty-controlled).
+    - **Target °C / gain %°C** — the band anchor and steepness; defaults 62 °C, 8 %/°C.
+    - **Min / max duty** — clamp window; defaults 30–100 %.
+    - **Hot outdoor °C / boost %°C** — heatwave escalation; defaults 24 °C, 4 %/°C.
+    - **Apply when change ≥** — hysteresis against fan churn; default 5 %.
+
+    </details>
+
+    <details>
+    <summary><b>Good to know</b></summary>
+
+    - DGX Spark fans are EC-owned and read-only (RPM and duty only, no presets), so this blueprint targets Jetson fans with writable duty control.
+    - The fan's own `percentage` attribute is the authority; the card and this blueprint always
+      agree because both read the same state.
+    - Missing outdoor entity, non-numeric temperatures, or an absent fan degrade to no-ops —
+      never an exception.
+
+    </details>
+
+    ---
+    <center>⚡ <a href="https://github.com/ms1design/jolt#readme">README</a> · <a href="https://github.com/ms1design/jolt/issues">Issues</a> · <a href="https://github.com/ms1design/jolt/discussions">Discussions</a> · <a href="https://github.com/ms1design/jolt/blob/main/blueprints/automation">More blueprints</a></center>
+  domain: automation
+  author: ms1design
+  source_url: https://github.com/ms1design/jolt/blob/main/blueprints/automation/ambient-fan-coach.yaml
+  input:
+    device_temp:
+      name: Device temperature sensor
+      selector:
+        entity:
+          integration: jolt
+          device_class: temperature
+    outdoor_temp:
+      name: Outdoor temperature (optional)
+      description: Any outdoor/weather temperature; boosts cooling when hot.
+      selector:
+        entity:
+          device_class: temperature
+      default: []
+    fan_entity:
+      name: Fan
+      selector:
+        entity:
+          integration: jolt
+          domain: fan
+    target_c:
+      name: Target temperature (°C)
+      description: Duty floor is anchored here — below it the fan idles at minimum.
+      selector:
+        number:
+          min: 30
+          max: 90
+          step: 1
+          unit_of_measurement: °C
+          mode: box
+      default: 62
+    gain:
+      name: Proportional gain (%/°C)
+      description: Extra fan duty per degree above target.
+      selector:
+        number:
+          min: 1
+          max: 30
+          step: 1
+          unit_of_measurement: "%/°C"
+          mode: box
+      default: 8
+    min_duty:
+      name: Minimum duty (%)
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
+          mode: slider
+      default: 30
+    max_duty:
+      name: Maximum duty (%)
+      selector:
+        number:
+          min: 10
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
+          mode: slider
+      default: 100
+    hot_outdoor_c:
+      name: Outdoor hot threshold (°C)
+      selector:
+        number:
+          min: 10
+          max: 45
+          step: 1
+          unit_of_measurement: °C
+          mode: box
+      default: 24
+    boost_per_c:
+      name: Heat boost (%/°C above hot threshold)
+      selector:
+        number:
+          min: 0
+          max: 20
+          step: 1
+          unit_of_measurement: "%/°C"
+          mode: box
+      default: 4
+    min_change:
+      name: Apply when change ≥ (%)
+      description: Avoid chattering the fan for rounding noise.
+      selector:
+        number:
+          min: 1
+          max: 25
+          step: 1
+          unit_of_measurement: "%"
+          mode: box
+      default: 5
+mode: single
+trigger_variables:
+  device_temp: !input device_temp
+trigger:
+  - platform: state
+    entity_id: !input device_temp
+condition:
+  - condition: template
+    value_template: "{{ trigger.to_state.state | is_number }}"
+action:
+  - variables:
+      fan_entity: !input fan_entity
+      target_c: !input target_c
+      gain: !input gain
+      min_duty: !input min_duty
+      max_duty: !input max_duty
+      hot_outdoor_c: !input hot_outdoor_c
+      boost_per_c: !input boost_per_c
+      min_change: !input min_change
+      outdoor_temp: !input outdoor_temp
+      outdoor_ref: >-
+        {% if outdoor_temp is string %}
+        {{ outdoor_temp }}
+        {% elif outdoor_temp | length > 0 %}
+        {{ outdoor_temp | first }}
+        {% else %}
+        none
+        {% endif %}
+      device_value: "{{ states(device_temp) | float(0) }}"
+      outdoor_value: >-
+        {% if outdoor_ref != 'none' and states(outdoor_ref) | is_number %}
+        {{ states(outdoor_ref) | float }}
+        {% else %}
+        0
+        {% endif %}
+      heat_boost: >-
+        {% if outdoor_value | float > hot_outdoor_c | float %}
+        {{ (outdoor_value | float - hot_outdoor_c | float) * boost_per_c | float }}
+        {% else %}
+        0
+        {% endif %}
+      desired: >-
+        {{ [max_duty | float,
+        [min_duty | float,
+        ((device_value | float - target_c | float) * gain | float)
+        + (heat_boost | float)] | max] | min }}
+      current: "{{ state_attr(fan_entity, 'percentage') }}"
+  - condition: template
+    value_template: >-
+      {{ current is not none and current | is_number
+      and ((desired | float) - (current | float)) | abs >= min_change | float }}
+  - action: fan.set_percentage
+    target:
+      entity_id: !input fan_entity
+    data:
+      percentage: "{{ desired | int }}"

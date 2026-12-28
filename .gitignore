@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.venv-agent/
+venv/
+
+.playwright-mcp/
+
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Build artifacts (custom_components/jolt/www/ is intentionally NOT ignored)
+dist/
+frontend/dist/
+frontend/node_modules/
+*.egg-info/
+client/build/
+
+# Environment & secrets
+.env
+.env.*
+
+# pytest-homeassistant hass-fixture scratch (blueprint render test)
+tests/testing_config/
+
+# IDE
+.idea/
+.vscode/
+
+# OS noise
+.DS_Store
+
+# dev stack + Playwright e2e (runtime state, never committed).
+# NOTE: dev/ha-config/ is the RUNTIME copy; the tracked template lives at
+# dev/ha-config/configuration.yaml — new files beside it need an explicit
+# exception or `git add -f`.
+dev/ha-config/
+e2e/node_modules/
+test-results/
+e2e/playwright-report/
+docs/assets/.shots-workdir/
+e2e/playwright/.auth/
+dist-e2e/
+
+task/

@@ -1,0 +1,39 @@
+name: Validate
+
+# Integration-metadata gates, per the official blueprint shape:
+#  - hassfest: manifest/strings/quality-scale hygiene (home-assistant actions)
+#  - HACS: the publication validator, same code HACS itself runs
+# The brands check is *satisfied* by the in-tree custom_components/jolt/brand/
+# images (no `ignore` key needed): since HA 2026.3 custom integrations ship
+# brand/ in-tree (contributors.home-assistant.io/core/integrations/brands/) —
+# the home-assistant/brands repo is core-only now.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 7 * * 1" # weekly, Monday
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: HACS validation
+        uses: hacs/action@main
+        with:
+          category: integration
+          # NO `ignore` key: the Marketplace catalog PR template requires a
+          # green run "without any disabled checks" — the in-tree
+          # custom_components/jolt/brand/ images satisfy the brands check
+          # directly (local brand/ wins over the core-only brands repo).

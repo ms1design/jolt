@@ -1,0 +1,34 @@
+{
+  "agent": "0.1.2",
+  "agent_semver": "0.1.2",
+  "module": null,
+  "model": "DGX Spark",
+  "p_number": "",
+  "serial": "DGX-SPARK-FIXTURE-0001",
+  "soc": "GB10",
+  "l4t": null,
+  "jetpack": null,
+  "sources": [
+    "spark",
+    "dmi",
+    "dgx_release",
+    "nvidia_smi"
+  ],
+  "dgx_release": "DGX_NAME=\"DGX Spark\"",
+  "gpu_name": "NVIDIA GB10",
+  "device_id": "DGX-SPARK-FIXTURE-0001",
+  "rev": 1,
+  "capabilities": {
+    "providers": [
+      "spark"
+    ],
+    "controls": [
+      "power",
+      "drop_caches",
+      "fan",
+      "suspend"
+    ],
+    "nvpmodel_models": [],
+    "family": "dgx-spark"
+  }
+}

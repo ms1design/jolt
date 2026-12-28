@@ -1,0 +1,34 @@
+name: Feature request
+description: A reading, control, or card behavior the device could expose.
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: side
+    attributes:
+      label: Area
+      options:
+        - Entity / sensor (new metric or behavior)
+        - Control (fan, power mode, …)
+        - Lovelace card
+        - Agent / CLI
+        - Cost & energy
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What can't you see or do today? Include the metric's unit and where the device exposes it (jtop panel, `tegrastats`, …).
+    validations:
+      required: true
+  - type: textarea
+    id: shape
+    attributes:
+      label: Proposed shape
+      description: Entity name, attribute, card element — whatever makes it concrete.
+  - type: checkboxes
+    id: cost
+    attributes:
+      label: Cost awareness
+      options:
+        - label: This should participate in the energy/cost roll-up (or deliberately not)

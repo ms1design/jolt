@@ -1,0 +1,182 @@
+# Green hours — compute when the power is cheap and clean.
+#
+# Pairs any energy-price / self-consumption sensor with the jolt power-mode
+# select: performance mode in the cheap window, quiet mode when expensive.
+# The same shape works with a solar-surplus sensor instead of a tariff.
+#
+# Requires the jolt integration (power-mode select) and any price sensor
+# (Nord Pool, Tibber, Entso-E, a template of your solar forecast…).
+# version 1.0.0 — jolt https://github.com/ms1design/jolt
+blueprint:
+  name: Jolt · green hours performance
+  description: |
+    <center><b>⚡ Jolt — Green Hours Performance</b><br>by <b>ms1design</b> · <a href="https://github.com/ms1design/jolt">github.com/ms1design/jolt</a></center>
+
+    Compute when power is cheap and clean: any price or surplus sensor drives the jolt power
+    mode — full performance through the cheap window, quiet mode when dear. The same shape reads
+    a solar-surplus sensor just as well as a tariff: below the cheap line the box runs flat out,
+    above the dear line it throttles to its quiet nvpmodel.
+
+    <details>
+    <summary><b>How it behaves</b></summary>
+
+    - **Cheap window opens** — price under *Cheap below* for 5 min: power mode → the performance
+      option, plus an optional "run the heavy jobs now" notice naming the device.
+    - **Expensive window** — price above *Dear above* for 5 min: power mode → the quiet option,
+      optional notice.
+    - **Independent enables** — switch either direction off; a one-way guardrail is a valid
+      shape (e.g. only throttle when dear, never boost automatically).
+    - **Availability-guarded** — a rebooting select is skipped, not forced.
+
+    </details>
+
+    <details>
+    <summary><b>Inputs</b></summary>
+
+    - **Price / surplus sensor** — any numeric entity in its native unit (€/kWh, ct/kWh, W of
+      surplus…). Required.
+    - **Cheap below / Dear above** — in that unit; hysteresis comes from keeping them apart.
+    - **Power-mode select + both option names** — the jolt `select.*_power_mode` and the exact
+      high/low labels.
+    - **Direction toggles + notify targets** — act on cheap / act on dear / notify.
+
+    </details>
+
+    <details>
+    <summary><b>Good to know</b></summary>
+
+    - Prices vary in units — the defaults (0.10/0.30) assume €/kWh; set both to your tariff's
+      scale or the triggers misfire.
+    - The two thresholds are the hysteresis: keep a real gap between them or the mode flaps
+      with the price noise.
+    - Natural pair with *Power Guardian*: the tariff schedules the envelope, the guardian
+      enforces it when reality disagrees.
+
+    </details>
+
+    ---
+    <center>⚡ <a href="https://github.com/ms1design/jolt#readme">README</a> · <a href="https://github.com/ms1design/jolt/issues">Issues</a> · <a href="https://github.com/ms1design/jolt/discussions">Discussions</a> · <a href="https://github.com/ms1design/jolt/blob/main/blueprints/automation">More blueprints</a></center>
+  domain: automation
+  author: ms1design
+  source_url: https://github.com/ms1design/jolt/blob/main/blueprints/automation/green-hours-performance.yaml
+  input:
+    price_entity:
+      name: Price / surplus sensor
+      description: Any numeric sensor; below cheap_at → performance, above dear_at → quiet.
+      selector:
+        entity:
+    cheap_at:
+      name: Cheap below
+      description: In the sensor's own unit (e.g. €/kWh).
+      selector:
+        number:
+          min: 0
+          step: 0.01
+          mode: box
+      default: 0.10
+    dear_at:
+      name: Dear above
+      selector:
+        number:
+          min: 0
+          step: 0.01
+          mode: box
+      default: 0.30
+    performance_entity:
+      name: Power-mode select
+      selector:
+        entity:
+          integration: jolt
+          domain: select
+    performance_option:
+      name: Performance mode name
+      description: Exactly as the select offers it (the high-power nvpmodel).
+      selector:
+        text:
+    quiet_option:
+      name: Quiet mode name
+      selector:
+        text:
+    act_on_cheap:
+      name: Switch to performance when cheap
+      selector:
+        boolean:
+      default: true
+    act_on_dear:
+      name: Switch to quiet when dear
+      selector:
+        boolean:
+      default: true
+    notify_targets:
+      name: Notify (optional)
+      selector:
+        entity:
+          multiple: true
+          domain: notify
+      default: []
+mode: single
+trigger:
+  - platform: numeric_state
+    id: cheap
+    entity_id: !input price_entity
+    below: !input cheap_at
+    for:
+      minutes: 5
+  - platform: numeric_state
+    id: dear
+    entity_id: !input price_entity
+    above: !input dear_at
+    for:
+      minutes: 5
+variables:
+  price: "{{ trigger.to_state.state }}"
+action:
+  - variables:
+      performance_entity: !input performance_entity
+      performance_option: !input performance_option
+      quiet_option: !input quiet_option
+      act_on_cheap: !input act_on_cheap
+      act_on_dear: !input act_on_dear
+      notify_targets: !input notify_targets
+  - condition: template
+    value_template: >-
+      {{ states(performance_entity) not in ['unavailable', 'unknown'] }}
+  - choose:
+      - conditions: "{{ trigger.id == 'cheap' and act_on_cheap }}"
+        sequence:
+          - condition: template
+            value_template: "{{ performance_option | length > 0 }}"
+          - action: select.select_option
+            target:
+              entity_id: !input performance_entity
+            data:
+              option: "{{ performance_option }}"
+          - condition: template
+            value_template: "{{ notify_targets | length > 0 }}"
+          - variables:
+              device_label: "{{ device_name(performance_entity) or performance_entity }}"
+          - action: notify.send_message
+            target:
+              entity_id: !input notify_targets
+            data:
+              title: "Green window open"
+              message: >-
+                Power at {{ price }} — {{ device_label }}
+                switched to {{ performance_option }}; run the heavy jobs now.
+      - conditions: "{{ trigger.id == 'dear' and act_on_dear }}"
+        sequence:
+          - condition: template
+            value_template: "{{ quiet_option | length > 0 }}"
+          - action: select.select_option
+            target:
+              entity_id: !input performance_entity
+            data:
+              option: "{{ quiet_option }}"
+          - condition: template
+            value_template: "{{ notify_targets | length > 0 }}"
+          - action: notify.send_message
+            target:
+              entity_id: !input notify_targets
+            data:
+              title: "Expensive window"
+              message: "Power at {{ price }} — device throttled to {{ quiet_option }}."

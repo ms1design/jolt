@@ -1,0 +1,183 @@
+# UPS safe shutdown — save the flash and the filesystems, not the data.
+#
+# When mains power is lost (or a battery level sags), waits out the glitch
+# window, then gracefully powers the Jetson / DGX Spark down through its jolt
+# power button. Optional all-clear when power returns.
+#
+# Requires the jolt integration plus any UPS/battery sensor you already have.
+# version 1.0.0 — jolt https://github.com/ms1design/jolt
+blueprint:
+  name: Jolt · UPS safe shutdown
+  description: |
+    <center><b>⚡ Jolt — Ups Safe Shutdown</b><br>by <b>ms1design</b> · <a href="https://github.com/ms1design/jolt">github.com/ms1design/jolt</a></center>
+
+    The UPS story for always-on edge boxes: when mains power disappears — or the battery sags
+    below its floor — wait out the glitch window, then power the device down gracefully through
+    its own jolt power button. Flash and filesystems survive; the boot comes back clean. An
+    optional notice fires when power returns.
+
+    <details>
+    <summary><b>How it behaves</b></summary>
+
+    - **Mains lost** — a power-present binary sensor flips off for *Glitch delay*: notify (if
+      configured) then `button.press` the jolt poweroff button.
+    - **Battery low** — a battery sensor under *Battery shutdown level* for the same delay does
+      the same, re-checked at fire time against the live level.
+    - **Restored** — the power-present sensor back on: optional notice only. The device is not
+      booted automatically — bring it up when ready (or via its own boot persistence).
+    - **Glitch window** — shared by both paths; sub-second blinks and meter spins never reach
+      the button.
+
+    </details>
+
+    <details>
+    <summary><b>Inputs</b></summary>
+
+    - **Power-present binary sensor** — UPS on-line/mains sensor; `off` = no power. Optional but
+      the primary trigger for most setups.
+    - **Battery sensor + level %** — the numeric alternative/complement; default 20 %.
+    - **Glitch delay** — 1–30 min, default 2.
+    - **jolt poweroff button** — the device's `button.*_shutdown` (not restart). Required.
+    - **Notify targets + restore toggle** — optional.
+
+    </details>
+
+    <details>
+    <summary><b>Good to know</b></summary>
+
+    - The shutdown press is fire-and-forget by design: the agent's polkit helper acks and the
+      host powers off; availability silence afterwards is expected, not a fault.
+    - Both triggers may fire in one outage; `mode: single` collapses them to one shutdown.
+    - Test once with the breaker: the battery branch re-validates the level at fire time, so a
+      recovered UPS between trigger and fire skips the shutdown correctly.
+
+    </details>
+
+    ---
+    <center>⚡ <a href="https://github.com/ms1design/jolt#readme">README</a> · <a href="https://github.com/ms1design/jolt/issues">Issues</a> · <a href="https://github.com/ms1design/jolt/discussions">Discussions</a> · <a href="https://github.com/ms1design/jolt/blob/main/blueprints/automation">More blueprints</a></center>
+  domain: automation
+  author: ms1design
+  source_url: https://github.com/ms1design/jolt/blob/main/blueprints/automation/ups-safe-shutdown.yaml
+  input:
+    power_ok_entity:
+      name: Power-present binary sensor (optional)
+      description: e.g. a UPS "on line" / mains sensor; off means no power.
+      selector:
+        entity:
+          domain: binary_sensor
+      default: []
+    battery_entity:
+      name: Battery level sensor (optional)
+      selector:
+        entity:
+          device_class: battery
+      default: []
+    battery_percent:
+      name: Battery shutdown level (%)
+      selector:
+        number:
+          min: 1
+          max: 90
+          step: 1
+          unit_of_measurement: "%"
+          mode: box
+      default: 20
+    glitch_minutes:
+      name: Glitch delay (minutes)
+      description: How long the outage must last before shutting down.
+      selector:
+        number:
+          min: 1
+          max: 30
+          step: 1
+          unit_of_measurement: min
+          mode: box
+      default: 2
+    shutdown_button:
+      name: jolt power-off button
+      description: The device's poweroff button entity (not restart).
+      selector:
+        entity:
+          integration: jolt
+          domain: button
+    notify_targets:
+      name: Notify (optional)
+      selector:
+        entity:
+          multiple: true
+          domain: notify
+      default: []
+    notify_restore:
+      name: Notify when power is back
+      selector:
+        boolean:
+      default: true
+mode: single
+trigger:
+  - platform: state
+    id: outage
+    entity_id: !input power_ok_entity
+    from: "on"
+    to: "off"
+    for:
+      minutes: !input glitch_minutes
+  - platform: numeric_state
+    id: battery_low
+    entity_id: !input battery_entity
+    below: !input battery_percent
+    for:
+      minutes: !input glitch_minutes
+  - platform: state
+    id: restored
+    entity_id: !input power_ok_entity
+    from: "off"
+    to: "on"
+variables:
+  battery_ref: !input battery_entity
+  battery_percent: !input battery_percent
+  notify_targets: !input notify_targets
+  notify_restore: !input notify_restore
+action:
+  - if:
+      - condition: trigger
+        id: restored
+    then:
+      - if:
+          - condition: template
+            value_template: "{{ notify_restore and notify_targets | length > 0 }}"
+        then:
+          - action: notify.send_message
+            target:
+              entity_id: !input notify_targets
+            data:
+              title: "Power restored"
+              message: "Power is back — boot the device when ready."
+  - if:
+      - condition: or
+        conditions:
+          - condition: trigger
+            id: outage
+          - condition: and
+            conditions:
+              - condition: trigger
+                id: battery_low
+              - condition: template
+                value_template: >-
+                  {{ battery_ref is string and states(battery_ref) | is_number
+                  and states(battery_ref) | float <= battery_percent | float }}
+    then:
+      - if:
+          - condition: template
+            value_template: "{{ notify_targets | length > 0 }}"
+        then:
+          - action: notify.send_message
+            target:
+              entity_id: !input notify_targets
+            data:
+              title: "Power lost — shutting down"
+              message: >-
+                Graceful shutdown on the way
+                ({% if trigger.id == 'battery_low' %}battery below {{ battery_percent }}%{% else %}no mains{% endif %}).
+      - action: button.press
+        target:
+          entity_id: !input shutdown_button

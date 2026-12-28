@@ -1,0 +1,13 @@
+{
+  "flow_id": "e2e-flow-01",
+  "handler": "jolt",
+  "title": "Jolt",
+  "description_page": null,
+  "type": "form",
+  "step_id": "user",
+  "data_schema": {},
+  "errors": {},
+  "description_placeholders": null,
+  "preview": null,
+  "submit_required": true
+}

@@ -1,0 +1,59 @@
+# jolt-agent privileged exec allowlist — installed by the
+# installer to /etc/sudoers.d/50-jolt-agent (0440, root:root).
+#
+# Validate after install:   visudo -cf /etc/sudoers.d/50-jolt-agent
+#
+# Doctrine (sudoers(5) caveat): sudoers matches
+# command-line arguments as a single concatenated string and wildcards cross
+# word boundaries — argument-free commands and fixed paths are preferred;
+# wildcards are used only where the argument genuinely varies.
+#
+# Paths assume the default daemon install with state dir
+# /var/lib/jolt-agent (the hardened unit's ReadWritePaths). If
+# AgentConfig.state_dir differs, the jetson_clocks --store/--restore lines
+# must be adjusted to the real baseline path (control.py writes
+# <state_dir>/l4t_dfs.conf).
+
+# Power modes — the mode id varies (single numeric arg after -m).
+jolt-agent ALL=(root) NOPASSWD: /usr/sbin/nvpmodel -m *
+
+# jetson_clocks: enable (no args), baseline store/restore (fixed state path).
+jolt-agent ALL=(root) NOPASSWD: /usr/bin/jetson_clocks
+jolt-agent ALL=(root) NOPASSWD: /usr/bin/jetson_clocks --store /var/lib/jolt-agent/l4t_dfs.conf
+jolt-agent ALL=(root) NOPASSWD: /usr/bin/jetson_clocks --restore /var/lib/jolt-agent/l4t_dfs.conf
+
+# Fan: root-only sysfs writes go through `sudo -n tee <path>` with the value
+# on stdin — thermal-zone governor policy, hwmon PWM channels, and the
+# nvfancontrol config (profile default rewrite). Wildcards are confined to
+# the two sysfs subtrees; pwm* also covers pwm<N>_enable (a legitimate
+# manual-fan write target on some carrier boards).
+jolt-agent ALL=(root) NOPASSWD: /usr/bin/tee /sys/class/thermal/thermal_zone*/policy
+jolt-agent ALL=(root) NOPASSWD: /usr/bin/tee /sys/class/hwmon/*/pwm*
+jolt-agent ALL=(root) NOPASSWD: /usr/bin/tee /etc/nvfancontrol.conf
+# Profile switches remove nvfancontrol's cached status file before restart
+# (jtop FanService.set_profile parity) so the new default takes effect.
+jolt-agent ALL=(root) NOPASSWD: /usr/bin/rm -f /var/lib/nvfancontrol/status
+
+# drop-caches: fixed root-owned helper, ARGUMENT-FREE (no wildcards —
+# sudoers string-matching caveat; the helper takes no parameters by design).
+jolt-agent ALL=(root) NOPASSWD: /usr/local/sbin/jolt-drop-caches
+
+# GPU clock ceiling (gpu_clock): Jetson families cap the GPU devfreq via
+# `sudo -n tee <node>/max_freq` with the realized frequency on stdin — the
+# node name varies by module (170000000.gpu on Orin, gpu-gpc-0/gpu-nvd-0 on
+# Thor), so the single wildcard spans the varying middle of the path; the
+# devfreq/ prefix and /max_freq suffix stay fixed. DGX Spark locks via
+# nvidia-smi: the -lgc range argument genuinely varies (0,<mhz>), hence its
+# wildcard; -rgc is argument-free (no wildcard — sudoers string-matching
+# caveat). The nvidia-smi path is the DGX OS standard location (the agent
+# invokes the absolute path to match this file exactly).
+jolt-agent ALL=(root) NOPASSWD: /usr/bin/tee /sys/class/devfreq/*/max_freq
+jolt-agent ALL=(root) NOPASSWD: /usr/bin/nvidia-smi -lgc *
+jolt-agent ALL=(root) NOPASSWD: /usr/bin/nvidia-smi -rgc
+
+# host1x actmon engine counters (engine load overlay): debugfs ships
+# root-only (0700) — the agent re-opens the traverse parents plus the
+# subtree read-only at every start (debugfs is regenerated per boot). Two
+# exact-argv rules (sudoers string-matching caveat: no wildcards needed).
+jolt-agent ALL=(root) NOPASSWD: /usr/bin/chmod a+rX /sys/kernel/debug /sys/kernel/debug/tegra-host1x
+jolt-agent ALL=(root) NOPASSWD: /usr/bin/chmod -R a+rX /sys/kernel/debug/tegra-host1x/actmon

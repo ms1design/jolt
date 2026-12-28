@@ -1,0 +1,207 @@
+# Thermal guardian — early warning before a Jetson / DGX Spark cooks itself.
+#
+# Watches the jolt temperature sensors; warns on sustained heat, escalates at
+# the critical threshold (optionally forcing the fan), and clears when the
+# device cools down again.
+#
+# Requires the jolt integration. Fan escalation needs a jolt-controlled fan
+# (DGX Spark fans are EC-owned and cannot be driven this way).
+# version 1.0.0 — jolt https://github.com/ms1design/jolt
+blueprint:
+  name: Jolt · thermal guardian
+  description: |
+    <center><b>⚡ Jolt — Thermal Guardian</b><br>by <b>ms1design</b> · <a href="https://github.com/ms1design/jolt">github.com/ms1design/jolt</a></center>
+
+    Warns before a Jetson / DGX Spark cooks itself: a sustained-heat warning, a critical escalation
+    that can force the fan, and an all-clear once the SoC settles. Every stage is a separate trigger
+    with its own threshold and a shared patience window, so a transient spike never pages you.
+
+    <details>
+    <summary><b>How it behaves</b></summary>
+
+    - **Warning** — any watched temperature above *Warning threshold* for *Minutes above threshold*
+      sends one informational notice. The trigger sits between warning and critical, so the critical
+      stage never double-fires it.
+    - **Critical** — above *Critical threshold* for the same duration: the jolt fan (if configured)
+      is forced to *Critical fan duty* for headroom, plus a stronger notice.
+    - **Recovery** — below *Recovery threshold* for 2 minutes, an all-clear goes out — but only if
+      *Notify on recovery* is on. The hysteresis gap between recovery and warning keeps the two
+      states from flapping.
+    - **One device or many** — every jolt temperature sensor can be watched at once; each sensor
+      pages with its own name and reading.
+
+    </details>
+
+    <details>
+    <summary><b>Inputs</b></summary>
+
+    - **Temperature sensors** — jolt temperature entities (SoC zones, GPU, Tj). Required.
+    - **Warning / Critical / Recovery thresholds** — °C; defaults 80 / 92 / 74. Keep recovery a few
+      degrees under warning.
+    - **Minutes above threshold** — sustained-heat patience, 1–60, default 5.
+    - **Fan + critical duty** — optional jolt fan entity forced to the duty (default 100 %) on
+      critical. Without it, critical is notify-only.
+    - **Notify targets + recovery toggle** — any notify entities; empty disables notifications
+      entirely (fan-only mode).
+
+    </details>
+
+    <details>
+    <summary><b>Good to know</b></summary>
+
+    - DGX Spark fans are EC-owned — the fan force applies to jolt-controlled fans only (Jetson).
+    - Numeric-state triggers ignore `unavailable` states: a device that disappears mid-window
+      pages through the availability blueprint instead, not here.
+    - `mode: single` — stages can't overlap; the longest branch (critical) wins.
+
+    </details>
+
+    ---
+    <center>⚡ <a href="https://github.com/ms1design/jolt#readme">README</a> · <a href="https://github.com/ms1design/jolt/issues">Issues</a> · <a href="https://github.com/ms1design/jolt/discussions">Discussions</a> · <a href="https://github.com/ms1design/jolt/blob/main/blueprints/automation">More blueprints</a></center>
+  domain: automation
+  author: ms1design
+  source_url: https://github.com/ms1design/jolt/blob/main/blueprints/automation/thermal-guardian.yaml
+  input:
+    temperature_entities:
+      name: Temperature sensors
+      description: >-
+        Jolt temperature sensors to watch (SoC zones, GPU temperature…).
+      selector:
+        entity:
+          integration: jolt
+          multiple: true
+          device_class: temperature
+    warning_c:
+      name: Warning threshold (°C)
+      selector:
+        number:
+          min: 40
+          max: 110
+          step: 1
+          unit_of_measurement: °C
+          mode: box
+      default: 80
+    critical_c:
+      name: Critical threshold (°C)
+      selector:
+        number:
+          min: 50
+          max: 120
+          step: 1
+          unit_of_measurement: °C
+          mode: box
+      default: 92
+    recovery_c:
+      name: Recovery threshold (°C)
+      description: Below this the all-clear is sent. Keep a few degrees under the warning.
+      selector:
+        number:
+          min: 30
+          max: 100
+          step: 1
+          unit_of_measurement: °C
+          mode: box
+      default: 74
+    for_minutes:
+      name: Minutes above threshold
+      selector:
+        number:
+          min: 1
+          max: 60
+          step: 1
+          unit_of_measurement: min
+          mode: box
+      default: 5
+    fan_entity:
+      name: Fan (optional)
+      description: Jolt fan entity forced to the duty below at the critical threshold.
+      selector:
+        entity:
+          domain: fan
+      default: []
+    fan_boost_percent:
+      name: Critical fan duty (%)
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
+          mode: slider
+      default: 100
+    notify_targets:
+      name: Notify (optional)
+      selector:
+        entity:
+          multiple: true
+          domain: notify
+      default: []
+    notify_recovery:
+      name: Notify on recovery
+      selector:
+        boolean:
+      default: true
+mode: single
+trigger_variables:
+  temperature_entities: !input temperature_entities
+trigger:
+  - platform: numeric_state
+    id: hot
+    entity_id: !input temperature_entities
+    above: !input warning_c
+    below: !input critical_c
+    for:
+      minutes: !input for_minutes
+  - platform: numeric_state
+    id: critical
+    entity_id: !input temperature_entities
+    above: !input critical_c
+    for:
+      minutes: !input for_minutes
+  - platform: numeric_state
+    id: recovered
+    entity_id: !input temperature_entities
+    below: !input recovery_c
+    for:
+      minutes: 2
+variables:
+  device: "{{ trigger.to_state.name }}"
+  value: "{{ trigger.to_state.state }}"
+  title: >-
+    {{ device }} ·
+    {% if trigger.id == 'critical' %}critical temperature
+    {% elif trigger.id == 'hot' %}temperature warning
+    {% else %}temperatures recovered{% endif %}
+  message: >-
+    {% if trigger.id == 'critical' %}
+    {{ device }} is at {{ value }} °C — critical threshold exceeded; fan boost applied.
+    {% elif trigger.id == 'hot' %}
+    {{ device }} has been above the warning threshold; now {{ value }} °C.
+    {% else %}
+    {{ device }} cooled to {{ value }} °C.
+    {% endif %}
+  fan_entity: !input fan_entity
+  notify_targets: !input notify_targets
+  notify_recovery: !input notify_recovery
+action:
+  - if:
+      - condition: template
+        value_template: "{{ trigger.id == 'critical' and fan_entity | length > 0 }}"
+    then:
+      - action: fan.set_percentage
+        target:
+          entity_id: !input fan_entity
+        data:
+          percentage: !input fan_boost_percent
+  - if:
+      - condition: template
+        value_template: "{{ notify_targets | length > 0 }}"
+      - condition: template
+        value_template: "{{ trigger.id != 'recovered' or notify_recovery }}"
+    then:
+      - action: notify.send_message
+        target:
+          entity_id: !input notify_targets
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"

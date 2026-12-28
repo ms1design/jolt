@@ -1,0 +1,32 @@
+{
+  "domain": "jolt",
+  "name": "Jolt",
+  "after_dependencies": [
+    "energy",
+    "recorder"
+  ],
+  "categories": [
+    "computers_network.monitoring"
+  ],
+  "codeowners": [
+    "@ms1design"
+  ],
+  "config_flow": true,
+  "connectivity": [
+    "network"
+  ],
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
+  "documentation": "https://github.com/ms1design/jolt/blob/main/README.md",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/ms1design/jolt/issues",
+  "quality_scale": "custom",
+  "requirements": [],
+  "version": "0.1.2",
+  "zeroconf": [
+    "_jolt._tcp.local."
+  ]
+}

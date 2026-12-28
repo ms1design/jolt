@@ -1,0 +1,57 @@
+jolt
+Copyright (c) 2026 Mieszko Syty
+
+Licensing split:
+
+- The Home Assistant integration (custom_components/jolt/) is MIT-licensed
+  (see LICENSE). It talks to the agent over HTTP only and never imports jtop.
+- The on-device agent (client/, package jolt_agent) is licensed under
+  AGPL-3.0-or-later: it imports jtop from jetson-stats by design for full
+  fidelity.
+
+Third-party attribution:
+
+jetson-stats — © 2019–2026 Raffaello Bonghi — AGPL-3.0-or-later
+    https://github.com/rbonghi/jetson_stats — imported by the agent for
+    device telemetry (the AGPL split exists for exactly this import).
+
+NVIDIA Jetson device renders (jetson-ai-lab) — MIT
+    The Orin Nano, AGX Orin and AGX Thor device images
+    (`custom_components/jolt/assets/device-images/{orin_nano,agx_orin,agx_thor}.png`
+    and their byte-identical mirrors in
+    `frontend/src/assets/devices/optimized/`) are adapted (cropped,
+    downscaled, palette-optimized) from the Jetson product renders in
+    https://github.com/NVIDIA-AI-IOT/jetson-ai-lab (`public/images/`).
+
+    Copyright (c) 2023-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+    The images are used under that repository's MIT license; NVIDIA, Jetson,
+    DGX and related trademarks remain property of NVIDIA Corporation — per
+    that repo's visual guidelines the marks are NOT covered by its OSS
+    license and remain with their owner. The DGX Spark render is original
+    to this project (no NVIDIA asset).
+
+GPU clock ceiling — heat-governor, Apache-2.0
+    The GPU-clock-lock approach (cap the GPU's max clock to cut thermals and
+    package power; per-family application via `nvidia-smi -lgc` on DGX Spark
+    and the devfreq `max_freq` ladder on Jetson) is adapted from
+    https://github.com/agentculture/heat-governor
+
+    Copyright 2026 Ori Nachum
+
+    The adaptation lives in `client/jolt_agent/gpu_clock.py` +
+    `control.py` (agent, AGPL-3.0-or-later); the curated preset values are
+    this project's own measurements. Apache-2.0 applies to the portions
+    derived from that project.
+
+lit (lit / lit-html / lit-element / @lit/reactive-element) — BSD-3-Clause
+    https://github.com/lit/lit — bundled into the dashboard card
+    (`frontend/dist/jolt-ha-card.js`, synced to
+    `custom_components/jolt/www/jolt-ha-card.js`). The full copyright notice,
+    conditions and disclaimer are carried in the bundle's leading banner and
+    in `frontend/node_modules/lit/LICENSE` after `npm ci`.
+
+    Copyright (c) 2017 Google LLC. All rights reserved.
+
+NVIDIA, Jetson, DGX, DGX Spark, and related trademarks are property of
+NVIDIA Corporation. This project is not affiliated with or endorsed by NVIDIA.

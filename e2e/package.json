@@ -1,0 +1,17 @@
+{
+  "name": "jetson-e2e",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Playwright UI suite against the disposable HA dev stack. Deps live here, NOT at the repo root.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test --grep-invert @slow",
+    "test:slow": "playwright test --grep @slow",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.48.0",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
+  }
+}

@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it using the metadata from this file.
+title: >-
+  Jolt: every joule your edge AI burns — measured, priced and compared, live in Home Assistant (NVIDIA Jetson and DGX Spark monitoring with an on-device agent).
+type: software
+version: 0.1.2
+date-released: "2026-12-21"
+authors:
+  - given-names: Mieszko
+    family-names: Syty
+    email: mieszko@ms1design.pl
+    affiliation: "MS/1 Design"
+repository-code: "https://github.com/ms1design/jolt"
+abstract: >-
+  A Home Assistant custom integration plus a LAN-only on-device agent that
+  monitor NVIDIA Jetson (Orin/Thor) and DGX Spark hosts: resources,
+  temperatures and power rails as entities, token-cost economics for local
+  vs cloud inference, and control (fan, power mode, GPU clock ceiling) —
+  no cloud round-trips.
+license: MIT AND AGPL-3.0-or-later

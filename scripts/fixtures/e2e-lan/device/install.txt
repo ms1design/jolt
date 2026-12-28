@@ -1,0 +1,12 @@
+=== Installing jolt-agent 0.1.0 ===
+  opt root   : /opt/jolt-agent
+  state dir  : /var/lib/jolt-agent
+
+=== jolt-agent installed ===
+  state dir : /var/lib/jolt-agent (0700)
+  release    : /opt/jolt-agent/current -> releases/0.1.0
+  service    : systemctl status jolt-agent.service
+  API        : http://<host>:8720/api/v1  (mDNS: _jolt._tcp, port 8720)
+
+  AGENT TOKEN (printed once — store it now):
+    [scrubbed]

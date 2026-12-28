@@ -1,0 +1,85 @@
+{
+  "entity": {
+    "button": {
+      "drop_cache": {
+        "default": "mdi:memory-arrow-down"
+      }
+    },
+    "select": {
+      "gpu_clock": {
+        "default": "mdi:lock-clock"
+      },
+      "power_mode": {
+        "default": "mdi:power-settings"
+      }
+    },
+    "sensor": {
+      "cpu_governor": {
+        "default": "mdi:cpu-64-bit"
+      },
+      "cpu_temperature": {
+        "default": "mdi:thermometer"
+      },
+      "cpu_utilization": {
+        "default": "mdi:cpu-64-bit"
+      },
+      "emc_utilization": {
+        "default": "mdi:chip"
+      },
+      "energy": {
+        "default": "mdi:lightning-bolt"
+      },
+      "fan_percent": {
+        "default": "mdi:fan"
+      },
+      "fan_rpm": {
+        "default": "mdi:fan"
+      },
+      "gpu_frequency": {
+        "default": "mdi:sine-wave"
+      },
+      "gpu_temperature": {
+        "default": "mdi:thermometer"
+      },
+      "gpu_utilization": {
+        "default": "mdi:expansion-card"
+      },
+      "joules_per_token": {
+        "default": "mdi:flash"
+      },
+      "max_temperature": {
+        "default": "mdi:thermometer"
+      },
+      "memory_used": {
+        "default": "mdi:memory"
+      },
+      "swap_used": {
+        "default": "mdi:file-swap"
+      },
+      "token_cost_cloud": {
+        "default": "mdi:cash-multiple"
+      },
+      "token_cost_local": {
+        "default": "mdi:cash"
+      },
+      "token_savings_rate": {
+        "default": "mdi:trending-up"
+      },
+      "token_savings_total": {
+        "default": "mdi:piggy-bank"
+      },
+      "token_spend_total": {
+        "default": "mdi:wallet"
+      }
+    },
+    "switch": {
+      "jetson_clocks": {
+        "default": "mdi:clock-fast"
+      },
+      "jetson_clocks_on_boot": {
+        "default": "mdi:lock-clock"
+      }
+    },
+    "binary_sensor": {}
+  }
+}

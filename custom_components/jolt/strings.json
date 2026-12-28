@@ -1,0 +1,352 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Jetson agent",
+        "description": "Enter the address and token of the jolt-agent running on your Jetson or DGX Spark. One device entry per host — add each device once; cluster members appear here automatically, a cluster is never added by hand.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "token": "Token"
+        },
+        "data_description": {
+          "host": "Hostname or IP address of the device.",
+          "port": "Port the agent listens on (default 8720).",
+          "token": "Auth token printed by the installer."
+        }
+      },
+      "zeroconf_confirm": {
+        "title": "Confirm Jetson discovery",
+        "description": "jolt-agent announced itself on the network ({name}). Confirm the address and paste the auth token printed by the installer.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "token": "Token"
+        },
+        "data_description": {
+          "host": "Discovered address — editable.",
+          "port": "Agent API port (SRV record, or the api TXT key).",
+          "token": "Auth token printed by the installer."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate {name}",
+        "description": "The agent rejected the stored token — it was rotated or revoked. Paste the current token; after a rotation the old token keeps working for 10 minutes.",
+        "data": {
+          "token": "Token"
+        },
+        "data_description": {
+          "token": "Auth token printed by the installer (or by jolt-agent token --rotate)."
+        }
+      },
+      "reconfigure": {
+        "title": "Reconnect device",
+        "description": "Update the agent address or token. The agent must be the same device."
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the agent. Check host, port, and that jolt-agent is running.",
+      "invalid_auth": "The agent rejected the token.",
+      "different_device": "The agent at that address is a different device. Reconfigure the entry from that device's own page, or remove this entry and add the new one."
+    },
+    "abort": {
+      "already_configured": "This device is already configured.",
+      "already_in_progress": "A setup flow for this device is already in progress. If two hosts announce the same mDNS id, one of them runs a cloned image — rerun the installer on the clone with --regen-id.",
+      "mdns_invalid": "The mDNS announcement carries no device id — the agent version may be incompatible. Add the device manually instead (host, port, token).",
+      "reauth_successful": "[%key:common::config_flow::abort::reauth_successful%]",
+      "reconfigure_successful": "Device connection updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Jetson agent options",
+        "description": "**{device_name} ({device_model})**  \n{device_host} ({device_ip})\n\nTune this device. The default groups cover day-to-day settings; everything else lives in the collapsed Advanced section. This integration manages one device per host — clusters derive from the member devices and appear automatically, never added manually.",
+        "sections": {
+          "telemetry": {
+            "name": "Telemetry",
+            "description": "Which agent status sections feed the sensors. Core sections stay on; engines is off by default.",
+            "data": {
+              "telemetry_sections": "Sections"
+            },
+            "data_description": {
+              "telemetry_sections": "Status sections to expose. Unknown selections are dropped; an empty selection falls back to the default set."
+            }
+          },
+          "controls": {
+            "name": "Controls",
+            "description": "Expose the hardware control surface (fan, power mode, power actions) — still capability-gated by the agent.",
+            "data": {
+              "controls_enable": "Expose controls"
+            },
+            "data_description": {
+              "controls_enable": "Master switch for the control entities. Per-control overrides live in Advanced."
+            }
+          },
+          "services": {
+            "name": "Inference services",
+            "description": "The inference-services scan, the token economics it feeds, and the USD FX chain. Price and currency come from the Home Assistant Energy panel (Settings → Energy) — the single source of truth.",
+            "data": {
+              "services_scan_enabled": "Scan enabled",
+              "services_scan_interval": "Scan interval",
+              "metrics_interval": "Metrics scrape interval",
+              "services_extra_ports": "Extra scan ports",
+              "litellm_source": "LiteLLM settings",
+              "litellm_host": "Global proxy host",
+              "litellm_port": "LiteLLM port",
+              "litellm_admin_key": "LiteLLM admin key",
+              "cost_tracking_enabled": "Cost tracking",
+              "fx_entity": "FX rate entity",
+              "fx_rate": "Manual FX rate"
+            },
+            "data_description": {
+              "services_scan_enabled": "Poll the agent's cached inference scan.",
+              "services_scan_interval": "Seconds between scans (30–600).",
+              "metrics_interval": "Seconds between the agent's token-counter scrapes (1–60, default 2). The scan and the telemetry cadence stay untouched; the engine's rate math follows this cadence.",
+              "services_extra_ports": "Comma-separated extra loopback ports for the agent to fingerprint (e.g. 6001, 9000). Pushed to the agent on save; agents without the options route keep scanning their default matrix.",
+              "litellm_source": "Which LiteLLM connection this device uses: \"Global (shared across devices)\" reads the shared host/port/key that every entry inherits (edit from any device — it is one store); \"This device\" uses the per-device port/key fields below.",
+              "litellm_host": "Global proxy host (shared store) — empty means \"the device itself\". Only read in Global mode; editing it from any device writes the shared store.",
+              "litellm_port": "The proxy port when it does not sit on a default scan port. Applies in the selected mode (Global: shared store, This device: this entry) and is pushed to the agent as an extra litellm scan target. Empty uses the detected record port.",
+              "litellm_admin_key": "Optional key with access to the LiteLLM proxy (the admin/master key). Opens the proxy's model list and its /metrics counter endpoint for the agent, and powers the cloud-side price blend. Without it the cloud and savings sensors stay unavailable.",
+              "cost_tracking_enabled": "Master switch for the cost sensors (token cost, savings, spend). Energy, joules-per-token and tokens/s keep working without it.",
+              "fx_entity": "Optional sensor whose state is the USD → display-currency rate. Wins over the built-in ECB daily feed and the manual rate.",
+              "fx_rate": "Manual USD → display-currency rate, used when no FX entity answers and the ECB daily feed is unreachable."
+            }
+          },
+          "updates": {
+            "name": "Agent updates",
+            "description": "Release channel and manifest source for agent upgrades. Auto-update and the maintenance window are Advanced knobs.",
+            "data": {
+              "update_channel": "Release channel",
+              "update_check_interval": "Check interval",
+              "update_manifest_url": "Manifest URL"
+            },
+            "data_description": {
+              "update_channel": "stable follows final releases only; beta also accepts prereleases.",
+              "update_check_interval": "Seconds between release-manifest checks (300–604800; default 21600 = 6 h).",
+              "update_manifest_url": "URL of the agent-manifest.json channel document — point at your deployment's artifact host when the default (this project's GitHub releases) does not apply."
+            }
+          },
+          "cluster": {
+            "name": "Cluster",
+            "description": "Spark cluster grouping. A confirmed group is one uuid shared by both member entries.",
+            "data": {
+              "cluster_group": "Cluster group",
+              "cluster_confirm": "Confirm grouping with"
+            },
+            "data_description": {
+              "cluster_group": "Uuid of the confirmed group this device joins; empty leaves the group.",
+              "cluster_confirm": "Shown only while a mutual-peer candidate exists — pick the peer to confirm the cluster."
+            }
+          },
+          "advanced": {
+            "name": "Advanced",
+            "description": "Collapsed by default: transport behaviour, timeouts, update knobs and logging.",
+            "data": {
+              "mode": "Transport mode",
+              "interval": "Poll interval",
+              "stream_interval": "Stream interval",
+              "timeout_connect": "Connect timeout",
+              "timeout_response": "Response timeout",
+              "log_level": "Log level",
+              "controls_disabled": "Disabled controls",
+              "auto_update": "Auto-update",
+              "maintenance_window": "Maintenance window",
+              "cluster_force_solo": "Force solo (leave cluster)"
+            },
+            "data_description": {
+              "mode": "sse streams telemetry (default); poll reads the status endpoint instead.",
+              "interval": "Poll interval in seconds (floor 2 s).",
+              "stream_interval": "SSE stream interval in seconds (0.5–60).",
+              "timeout_connect": "Seconds to establish a connection (default 5).",
+              "timeout_response": "Seconds for the full response (default 10).",
+              "log_level": "Verbosity of the integration logger.",
+              "controls_disabled": "Per-control overrides — listed controls stay hidden, the rest stay exposed.",
+              "auto_update": "Install agent updates automatically when the checked channel has a newer release.",
+              "maintenance_window": "Off-peak window for auto-updates as HH:MM-HH:MM (may wrap past midnight). Empty = anytime; an invalid window pauses auto-updates.",
+              "cluster_force_solo": "Disband the current cluster on save — never deletes entries."
+            }
+          }
+        }
+      }
+    }
+  },
+  "issues": {
+    "control_failed": {
+      "title": "Jetson control command failed",
+      "description": "A control command to the Jetson agent failed: {detail}. The entity stays available — check the agent and retry."
+    },
+    "control_unconfirmed": {
+      "title": "Jetson control command unconfirmed",
+      "description": "The Jetson agent did not confirm a control command in time and the entity reverted to its last reported state: {detail}."
+    },
+    "update_failed": {
+      "title": "Jetson agent update failed",
+      "description": "The agent self-upgrade did not complete: {detail}. The agent keeps its previous version — check the agent logs and retry from the update entity."
+    },
+    "update_manifest_unreachable": {
+      "title": "Jetson release manifest unreachable",
+      "description": "The release manifest at {url} could not be fetched, so the update entity keeps showing the last known agent release. Detection resumes on the next successful check."
+    },
+    "energy_price_not_configured": {
+      "title": "Energy price not configured",
+      "description": "The Home Assistant Energy panel carries no price for this device's energy entity. This needs NO per-device price: configure it once under Settings → Energy — (1) Electricity grid: your whole-home meter with the tariff price, (2) this device's energy sensor under Individual devices. The token-cost and savings sensors then price this device's energy from the grid tariff; they show unknown until then — cost tracking itself stays on. A device meter added directly as a grid source also works when that leg carries a price."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "agent_connected": {
+        "name": "agent connected"
+      },
+      "cluster_candidate": {
+        "name": "cluster candidate"
+      },
+      "degraded": {
+        "name": "degraded"
+      },
+      "gpu_not_detected": {
+        "name": "gpu not detected"
+      },
+      "reboot_required": {
+        "name": "reboot required"
+      },
+      "throttle_active": {
+        "name": "throttle active"
+      }
+    },
+    "button": {
+      "drop_cache": {
+        "name": "drop cache"
+      }
+    },
+    "number": {
+      "gpu_scaling_3d": {
+        "name": "gpu scaling 3d"
+      }
+    },
+    "select": {
+      "gpu_clock": {
+        "name": "gpu clock"
+      },
+      "power_mode": {
+        "name": "power mode"
+      }
+    },
+    "sensor": {
+      "cpu_governor": {
+        "name": "cpu governor"
+      },
+      "cpu_temperature": {
+        "name": "CPU temperature"
+      },
+      "cpu_utilization": {
+        "name": "cpu utilization"
+      },
+      "emc_utilization": {
+        "name": "emc utilization"
+      },
+      "energy": {
+        "name": "energy"
+      },
+      "fan_percent": {
+        "name": "fan percent"
+      },
+      "fan_rpm": {
+        "name": "fan RPM"
+      },
+      "gpu_frequency": {
+        "name": "gpu frequency"
+      },
+      "gpu_power": {
+        "name": "gpu power"
+      },
+      "gpu_temperature": {
+        "name": "GPU temperature"
+      },
+      "gpu_utilization": {
+        "name": "gpu utilization"
+      },
+      "interconnect": {
+        "name": "interconnect"
+      },
+      "joules_per_token": {
+        "name": "joules per token"
+      },
+      "max_temperature": {
+        "name": "max temperature"
+      },
+      "members_online": {
+        "name": "members online"
+      },
+      "memory_used": {
+        "name": "memory used"
+      },
+      "power_total": {
+        "name": "power total"
+      },
+      "swap_used": {
+        "name": "swap used"
+      },
+      "token_cost_cloud": {
+        "name": "token cost cloud"
+      },
+      "token_cost_local": {
+        "name": "token cost local"
+      },
+      "token_savings_rate": {
+        "name": "token savings rate"
+      },
+      "token_savings_total": {
+        "name": "token savings total"
+      },
+      "token_spend_total": {
+        "name": "token spend total"
+      },
+      "uptime": {
+        "name": "uptime"
+      },
+      "members_data_rate": {
+        "name": "members data rate"
+      },
+      "interconnect_speed": {
+        "name": "interconnect speed"
+      },
+      "total_power": {
+        "name": "total power"
+      },
+      "cpu_power": {
+        "name": "cpu power"
+      }
+    },
+    "switch": {
+      "jetson_clocks": {
+        "name": "jetson clocks"
+      },
+      "jetson_clocks_on_boot": {
+        "name": "jetson clocks on boot"
+      }
+    },
+    "update": {
+      "agent": {
+        "name": "agent"
+      }
+    }
+  },
+  "exceptions": {
+    "no_release_information": {
+      "message": "no release information — the manifest check has not produced an entry for this channel yet"
+    },
+    "downgrade_refused": {
+      "message": "refusing downgrade to {version}: below the release minimum agent version {floor}"
+    },
+    "agent_token_rejected": {
+      "message": "agent rejected the token: {detail}"
+    },
+    "upgrade_request_failed": {
+      "message": "upgrade request failed: {detail}"
+    },
+    "upgrade_failed": {
+      "message": "{detail}"
+    }
+  }
+}

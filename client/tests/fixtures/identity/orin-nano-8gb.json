@@ -1,0 +1,46 @@
+{
+  "agent": "0.1.2",
+  "agent_semver": "0.1.2",
+  "module": "NVIDIA Jetson Orin Nano (8GB ram)",
+  "model": "p3767-0003",
+  "p_number": "p3767-0003",
+  "serial": "1426025000002",
+  "soc": "tegra234",
+  "l4t": "R36.4 (release)",
+  "jetpack": "6.2",
+  "sources": [
+    "jtop"
+  ],
+  "device_id": "1426025000002",
+  "rev": 1,
+  "capabilities": {
+    "providers": [
+      "jtop"
+    ],
+    "controls": [
+      "nvpmodel",
+      "jetson_clocks",
+      "fan"
+    ],
+    "nvpmodel_models": [
+      {
+        "id": 0,
+        "name": "MAXN",
+        "requires_reboot": false
+      },
+      {
+        "id": 1,
+        "name": "MAXN SUPER",
+        "requires_reboot": false
+      },
+      {
+        "id": 2,
+        "name": "7W",
+        "requires_reboot": true
+      }
+    ],
+    "gpu_available": true,
+    "family": "p3767",
+    "jetson_clocks": true
+  }
+}

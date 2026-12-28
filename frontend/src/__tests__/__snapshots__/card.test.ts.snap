@@ -1,0 +1,618 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`r10: inference section > snapshots: the inference section markup 1`] = `
+"<details class="panel" data-panel="inference" open="">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="7" rx="1.5"></rect><rect x="4" y="13" width="16" height="7" rx="1.5"></rect><path d="M8 7.5h.01M8 16.5h.01"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Inference</span>
+      <!--?lit--><span class="panel-summary"><!--?lit-->2 servers</span>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row inf-row" data-server="ollama:11434" data-entity-id="sensor.jetson_orin_nx_16gb_llm_ollama_11434_tokens_per_second">
+        <span class="rlabel">
+          <span aria-hidden="true" class="dot live"></span>
+          <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="7" width="14" height="11" rx="3"></rect><path d="M9 12h.01M15 12h.01"></path><path d="M12 7V4M8 4.5 9.5 7M16 4.5 14.5 7"></path></svg></span>
+          <!--?lit-->ollama · <!--?lit-->11434
+        </span>
+        <span class="rval mono"><!--?lit-->qwen2.5-coder:7b · 3.3 tok/s</span>
+        <!--?lit--><span class="sub">
+              <!--?lit-->2 models<!--?lit-->
+            </span>
+      </button><!----><!----><button type="button" class="row inf-row" data-server="vllm:8000" data-entity-id="sensor.jetson_orin_nx_16gb_llm_vllm_8000_tokens_per_second">
+        <span class="rlabel">
+          <span aria-hidden="true" class="dot live"></span>
+          <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z"></path></svg></span>
+          <!--?lit-->vllm · <!--?lit-->8000
+        </span>
+        <span class="rval mono"><!--?lit-->—</span>
+        <!--?lit--><span class="sub">
+              <!--?lit-->auth required<!--?lit-->
+            </span>
+      </button><!----><!--?lit--><div class="inf-footer" data-inference-footer="">
+      <!--?lit--><button type="button" class="chip" data-chip="joules" data-entity-id="sensor.jetson_orin_nx_16gb_joules_per_token" title="Energy per token: instant device power draw ÷ token throughput">
+        <!--?lit--><span class="cicon" aria-hidden="true"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 5.5 13.5H11L10.5 22l8-11.5H12L13 2Z"></path></svg></span><span class="clabel"><!--?lit-->J/t</span><span class="cval mono "><!--?lit-->0.002</span>
+      </button>
+      <!--?lit--><button type="button" class="chip" data-chip="local" data-entity-id="sensor.jetson_orin_nx_16gb_token_cost_local" title="Marginal energy cost per 1M tokens from your Energy-panel price">
+        <!--?lit--><span class="cicon" aria-hidden="true"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6.5" rx="7" ry="3"></ellipse><path d="M5 6.5v11c0 1.66 3.1 3 7 3s7-1.34 7-3v-11"></path><path d="M5 12c0 1.66 3.1 3 7 3s7-1.34 7-3"></path></svg></span><span class="clabel"><!--?lit-->local</span><span class="cval mono "><!--?lit-->€0.050</span>
+      </button>
+      <!--?lit--><button type="button" class="chip" data-chip="cloud" data-entity-id="sensor.jetson_orin_nx_16gb_token_cost_cloud" title="litellm tariff parity for the same mix (cached tokens at the cloud cache rate)">
+        <!--?lit--><span class="cicon" aria-hidden="true"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 7 7 0 0 0-13.6 1.9A4 4 0 0 0 6 19Z"></path></svg></span><span class="clabel"><!--?lit-->cloud</span><span class="cval mono "><!--?lit-->€0.070</span>
+      </button>
+      <!--?lit--><button type="button" class="chip" data-chip="saved" data-entity-id="sensor.jetson_orin_nx_16gb_token_savings_total" title="cloud − local, accrued over served tokens in token_savings_total">
+        <!--?lit--><span class="cicon" aria-hidden="true"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="16.5" rx="7" ry="3"></ellipse><path d="M5 16.5v1.5c0 1.66 3.1 3 7 3s7-1.34 7-3v-1.5"></path><path d="M12 11V4.5"></path><path d="m9.5 7 2.5-2.5L14.5 7"></path></svg></span><span class="clabel"><!--?lit-->saved</span><span class="cval mono "><!--?lit-->€0.25</span>
+      </button>
+    </div><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="costs">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v16l-2 1-2-1-2 1-2-1-2 1-2-1z"></path><path d="M9 7.5h6"></path><path d="M9 11.5h6"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Costs</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_token_savings_total" title="Cloud minus local accrued over served tokens; restored across restarts — opens the token_savings_total entity" aria-label="Open token savings total details: Saved €0.25"><!--?lit-->Saved €0.25</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row cost-row" data-cost-row="local" data-entity-id="sensor.jetson_orin_nx_16gb_token_cost_local">
+      <span class="rlabel" title="Marginal energy cost per 1M tokens from your Energy-panel price"><!--?lit-->local</span><span class="rval mono"><!--?lit-->€0.050</span>
+    </button><!----><!----><button type="button" class="row cost-row" data-cost-row="cloud" data-entity-id="sensor.jetson_orin_nx_16gb_token_cost_cloud">
+      <span class="rlabel" title="litellm tariff parity for the same mix (cached tokens at the cloud cache rate)"><!--?lit-->cloud</span><span class="rval mono"><!--?lit-->€0.070</span>
+    </button><!----><!----><button type="button" class="row cost-row" data-cost-row="saved rate" data-entity-id="sensor.jetson_orin_nx_16gb_token_savings_rate">
+      <span class="rlabel" title="cloud minus local per 1M tokens — the instantaneous savings rate"><!--?lit-->saved rate</span><span class="rval mono"><!--?lit-->€0.020</span>
+    </button><!----><!----><button type="button" class="row cost-row" data-cost-row="saved total" data-entity-id="sensor.jetson_orin_nx_16gb_token_savings_total">
+      <span class="rlabel" title="cloud minus local accrued over served tokens; restored across restarts"><!--?lit-->saved total</span><span class="rval mono"><!--?lit-->€0.25</span>
+    </button><!----><!----><button type="button" class="row cost-row" data-cost-row="spent" data-entity-id="sensor.jetson_orin_nx_16gb_token_spend_total">
+      <span class="rlabel" title="Energy money spent while serving tokens"><!--?lit-->spent</span><span class="rval mono"><!--?lit-->€1.10</span>
+    </button><!----><!----><button type="button" class="row cost-row" data-cost-row="energy" data-entity-id="sensor.jetson_orin_nx_16gb_energy">
+      <span class="rlabel" title="Device energy integrated from the power draw, in kWh"><!--?lit-->energy</span><span class="rval mono"><!--?lit-->1.234 kWh</span>
+    </button><!----><!--?lit--><div class="model-ledger" data-model-ledger="">
+            <div class="ledger-head"><span>model</span><span>tokens</span><span>saved</span></div>
+            <!--?lit--><!----><button type="button" class="ledger-row" title="Per-model savings from the token_savings_total per_model attribute — opens the token_savings_total entity" data-entity-id="sensor.jetson_orin_nx_16gb_token_savings_total" aria-label="Open token_savings_total details for qwen2.5-coder:7b">
+                <span><!--?lit-->qwen2.5-coder:7b</span><span class="ledger-num"><!--?lit-->2.1M</span><span class="ledger-num"><!--?lit-->€0.18</span>
+              </button><!----><!----><button type="button" class="ledger-row" title="Per-model savings from the token_savings_total per_model attribute — opens the token_savings_total entity" data-entity-id="sensor.jetson_orin_nx_16gb_token_savings_total" aria-label="Open token_savings_total details for llama3.1:8b">
+                <span><!--?lit-->llama3.1:8b</span><span class="ledger-num"><!--?lit-->300K</span><span class="ledger-num"><!--?lit-->€0.05</span>
+              </button><!----><!----><button type="button" class="ledger-row" title="Per-model savings from the token_savings_total per_model attribute — opens the token_savings_total entity" data-entity-id="sensor.jetson_orin_nx_16gb_token_savings_total" aria-label="Open token_savings_total details for phi:3.1">
+                <span><!--?lit-->phi:3.1</span><span class="ledger-num"><!--?lit-->50.0K</span><span class="ledger-num"><!--?lit-->€0.01</span>
+              </button><!---->
+            <!--?lit-->
+          </div><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="network">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3a13.5 13.5 0 0 1 3.5 9 13.5 13.5 0 0 1-3.5 9 13.5 13.5 0 0 1-3.5-9A13.5 13.5 0 0 1 12 3Z"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Network</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_board_hostname" title="The board's network hostname — opens the hostname entity" aria-label="Open hostname details: jetsonnx"><!--?lit-->jetsonnx</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="The board's network hostname" data-entity-id="sensor.jetson_orin_nx_16gb_board_hostname">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->hostname</span><span class="rval mono"><!--?lit-->jetsonnx</span>
+  </button><!----><!----><button type="button" class="row" title="Primary LAN address" data-entity-id="sensor.jetson_orin_nx_16gb_board_ip">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->ip</span><span class="rval mono"><!--?lit-->192.168.0.11</span>
+  </button><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="diagnostics">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Diagnostics</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_board_jetpack" title="The JetPack / CUDA release the board runs — opens the Jetpack entity" aria-label="Open Jetpack details: Jetpack 6.2"><!--?lit-->Jetpack 6.2</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="The operating system the device runs" data-entity-id="sensor.jetson_orin_nx_16gb_board_system">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->system</span><span class="rval mono"><!--?lit-->Linux</span>
+  </button><!----><!----><button type="button" class="row" title="The JetPack / CUDA release the board runs" data-entity-id="sensor.jetson_orin_nx_16gb_board_jetpack">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->jetpack</span><span class="rval mono"><!--?lit-->6.2</span>
+  </button><!----><!----><button type="button" class="row" title="The Linux-for-Tegra board-support package version" data-entity-id="sensor.jetson_orin_nx_16gb_board_l4t">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->l4t</span><span class="rval mono"><!--?lit-->36.4.3</span>
+  </button><!----><!--?-->
+    </div>
+  </details>"
+`;
+
+exports[`state matrix (chip default) > offline: availability flips, controls disable, metrics dim 1`] = `
+"<!----><ha-card class="card chip is-offline" data-variant="chip" data-stats-style="chips" data-header="left" style="">
+      <div class="head"><!--?lit--><!--?lit--><button type="button" class="hero-media-btn" title="Open device page" data-device-page="dev-1" aria-label="Open device page for Jetson Orin NX 16GB (device image)"><!--?lit--><span aria-hidden="true" class="icon-box lg bare">
+    <!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="13" height="10" rx="1.5"></rect><path d="M8 18h3"></path><path d="M9.5 14v4"></path><rect x="15" y="9" width="6" height="11" rx="1.5"></rect></svg>
+  </span></button>
+        <!--?lit--><div class="meta">
+      <!--?lit--><button type="button" class="name name-btn" title="Open device page" data-device-page="dev-1" aria-label="Open device page for Jetson Orin NX 16GB"><!--?lit-->Jetson Orin NX 16GB</button>
+      <!--?lit--><div class="status">
+      <span class="sr-only" role="status"><!--?lit-->offline · uptime 6d 22h</span>
+      <!--?lit--><button type="button" class="status-activate" data-entity-id="binary_sensor.jetson_orin_nx_16gb_agent_connected" aria-label="Agent connection status: offline — open details">
+            <span aria-hidden="true" class="dot alert"></span><!--?lit-->offline
+          </button>
+      <!--?lit--><span class="sep" aria-hidden="true">·</span>
+            <!--?lit--><button type="button" class="status-activate mono" data-entity-id="sensor.jetson_orin_nx_16gb_uptime" aria-label="Uptime 6d 22h — open details">
+                  uptime <!--?lit-->6d 22h
+                </button><!--?-->
+    </div>
+    </div>
+        <!--?lit--><div class="mini-stats"><!--?lit--><!----><button type="button" class="mini-stat stat-cell" data-stat="gpu" data-entity-id="sensor.jetson_orin_nx_16gb_gpu_utilization" title="GPU utilization as reported by the driver">
+    <!--?lit--><span class="mlabel"><!--?lit-->GPU</span><span class="mval mono"><!--?lit-->87%</span>
+  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="cpu" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_utilization" title="CPU utilization across all cores">
+    <!--?lit--><span class="mlabel"><!--?lit-->CPU</span><span class="mval mono"><!--?lit-->12%</span>
+  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="memory" data-entity-id="sensor.jetson_orin_nx_16gb_memory_used" title="Memory share of the capacity the module reports">
+    <!--?lit--><span class="mlabel"><!--?lit-->MEMORY</span><span class="mval mono"><!--?lit-->67%</span>
+  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="power" data-entity-id="sensor.jetson_orin_nx_16gb_power_total" title="Instant total device power draw">
+    <!--?lit--><span class="mlabel"><!--?lit-->PWR</span><span class="mval mono"><!--?lit-->38 W</span>
+  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="fan" data-entity-id="sensor.jetson_orin_nx_16gb_fan_speed" title="Tachometer revolutions per minute">
+    <!--?lit--><span class="mlabel"><!--?lit-->FAN</span><span class="mval mono"><!--?lit-->45%</span>
+  </button><!----></div>
+        <!--?lit--><button type="button" class="menu-btn" aria-label="Card menu" aria-haspopup="menu" aria-expanded="false" aria-controls="jolt-menu">
+    ⋮
+  </button>
+        <!--?lit--><!--?--></div>
+      <!--?lit-->
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><details class="panel" data-panel="temperature">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4a2 2 0 0 0-4 0v10.1a4 4 0 1 0 4 0Z"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Temperature</span>
+      <!--?lit--><span class="panel-summary"><!--?lit-->43 °C</span>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Zone temperature from the onboard thermal sensors" data-entity-id="sensor.jetson_orin_nx_16gb_temperature_composite">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->composite</span><span class="rval mono"><!--?lit-->40 °C</span>
+  </button><!----><!----><button type="button" class="row" title="Zone temperature from the onboard thermal sensors" data-entity-id="sensor.jetson_orin_nx_16gb_temperature_cpu">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->cpu</span><span class="rval mono"><!--?lit-->52 °C</span>
+  </button><!----><!----><button type="button" class="row" title="Zone temperature from the onboard thermal sensors" data-entity-id="sensor.jetson_orin_nx_16gb_temperature_gpu">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->gpu</span><span class="rval mono"><!--?lit-->43 °C</span>
+  </button><!----><!----><button type="button" class="row" title="Zone temperature from the onboard thermal sensors" data-entity-id="sensor.jetson_orin_nx_16gb_temperature_tj">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->tj</span><span class="rval mono"><!--?lit-->43 °C</span>
+  </button><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="clocks">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span>
+      <span class="panel-label"><!--?lit-->CPU &amp; GPU clocks</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_governor" title="CPU frequency from the CPU governor sensor — opens the CPU governor entity" aria-label="Open CPU governor details: 2601 MHz"><!--?lit-->2601 MHz</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Fastest per-core frequency from the CPU governor sensor's frequencies attribute — opens the CPU governor entity" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_governor" aria-label="CPU frequency from the CPU governor sensor — opens the CPU governor entity">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->CPU freq (governor)</span><span class="rval mono"><!--?lit-->2601 MHz</span>
+  </button><!----><!----><button type="button" class="row" title="GPU frequency as reported by the clock subsystem — opens the GPU frequency entity" data-entity-id="sensor.jetson_orin_nx_16gb_gpu_frequency">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->GPU freq</span><span class="rval mono"><!--?lit-->1575 MHz</span>
+  </button><!----><!----><div class="row" title="The jetson_clocks locked-frequency performance switch">
+        <button type="button" class="rlabel" data-entity-id="switch.jetson_orin_nx_16gb_jetson_clocks_switch" aria-label="Open details for jetson clocks switch"><!--?lit-->jetson clocks switch</button>
+        <input class="toggle" type="checkbox" role="switch" aria-label="jetson clocks switch" disabled="">
+      </div><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="power">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"></path><path d="M18.4 6.6a9 9 0 1 1-12.8 0"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Power</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="select.jetson_orin_nx_16gb_power_mode" title="The power envelope the device is running in — opens the power mode entity" aria-label="Open power mode details: MAXN"><!--?lit-->MAXN</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Instant total device power draw" data-entity-id="sensor.jetson_orin_nx_16gb_power_total">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->Power total</span><span class="rval mono"><!--?lit-->38 W</span>
+  </button><!----><!----><button type="button" class="row" title="Power draw on this voltage rail" data-entity-id="sensor.jetson_orin_nx_16gb_power_vdd_cpu_soc_mss">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->power vdd cpu soc mss</span><span class="rval mono"><!--?lit-->8 W</span>
+  </button><!----><!----><button type="button" class="row" title="Power draw on this voltage rail" data-entity-id="sensor.jetson_orin_nx_16gb_power_vdd_gpu">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->power vdd gpu</span><span class="rval mono"><!--?lit-->5 W</span>
+  </button><!----><!----><button type="button" class="row" title="Power draw on this voltage rail" data-entity-id="sensor.jetson_orin_nx_16gb_power_vin_sys_5v0">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->power vin sys 5v0</span><span class="rval mono"><!--?lit-->7 W</span>
+  </button><!----><!----><div class="row" title="The power envelope the device is running in">
+        <button type="button" class="rlabel" data-entity-id="select.jetson_orin_nx_16gb_power_mode" aria-label="Open details for power mode"><!--?lit-->power mode</button>
+        <select class="inline-select" aria-label="power mode" disabled="">
+          <!--?lit--><!----><option value="0W 5W">
+                <!--?lit-->0W 5W
+              </option><!----><!----><option value="10W 10W">
+                <!--?lit-->10W 10W
+              </option><!----><!----><option value="MAXN" selected="">
+                <!--?lit-->MAXN
+              </option><!---->
+        </select>
+      </div><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="fan">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.6"></circle><path d="M12 10.4C12 7.2 13.8 4.8 16 5.6s.4 4-4 4.8Z"></path><path d="M13.4 13.2c2.8 1.6 3.6 4.4 1.6 5.8s-3.6-1.6-1.6-5.8Z"></path><path d="M10.6 13.2c-2.8 1.6-5.2.8-5.6-1.6S8.2 9.6 10.6 13.2Z"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Fan &amp; Cooling</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="fan.jetson_orin_nx_16gb_fan" title="The fan's configured speed profile — opens the fan entity" aria-label="Open fan preset details: quiet"><!--?lit-->quiet</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Fan duty cycle" data-entity-id="fan.jetson_orin_nx_16gb_fan">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->fan</span><span class="rval mono"><!--?lit-->45%</span>
+  </button><!----><!----><button type="button" class="row" title="Tachometer revolutions per minute" data-entity-id="sensor.jetson_orin_nx_16gb_fan_speed">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->fan speed</span><span class="rval mono"><!--?lit-->4200 RPM</span>
+  </button><!----><!----><div class="row" title="The fan's configured speed profile">
+          <button type="button" class="rlabel" aria-label="Open fan details" data-entity-id="fan.jetson_orin_nx_16gb_fan">Preset</button>
+          <select class="inline-select" aria-label="Fan preset" disabled="">
+            <!--?lit--><!----><option value="quiet" selected="">
+                  <!--?lit-->quiet
+                </option><!----><!----><option value="balanced">
+                  <!--?lit-->balanced
+                </option><!---->
+          </select>
+        </div><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="network">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3a13.5 13.5 0 0 1 3.5 9 13.5 13.5 0 0 1-3.5 9 13.5 13.5 0 0 1-3.5-9A13.5 13.5 0 0 1 12 3Z"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Network</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_board_hostname" title="The board's network hostname — opens the hostname entity" aria-label="Open hostname details: jetsonnx"><!--?lit-->jetsonnx</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="The board's network hostname" data-entity-id="sensor.jetson_orin_nx_16gb_board_hostname">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->hostname</span><span class="rval mono"><!--?lit-->jetsonnx</span>
+  </button><!----><!----><button type="button" class="row" title="Primary LAN address" data-entity-id="sensor.jetson_orin_nx_16gb_board_ip">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->ip</span><span class="rval mono"><!--?lit-->192.168.0.11</span>
+  </button><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="diagnostics">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Diagnostics</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_board_jetpack" title="The JetPack / CUDA release the board runs — opens the Jetpack entity" aria-label="Open Jetpack details: Jetpack 6.2"><!--?lit-->Jetpack 6.2</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="The operating system the device runs" data-entity-id="sensor.jetson_orin_nx_16gb_board_system">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->system</span><span class="rval mono"><!--?lit-->Linux</span>
+  </button><!----><!----><button type="button" class="row" title="The JetPack / CUDA release the board runs" data-entity-id="sensor.jetson_orin_nx_16gb_board_jetpack">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->jetpack</span><span class="rval mono"><!--?lit-->6.2</span>
+  </button><!----><!----><button type="button" class="row" title="The Linux-for-Tegra board-support package version" data-entity-id="sensor.jetson_orin_nx_16gb_board_l4t">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->l4t</span><span class="rval mono"><!--?lit-->36.4.3</span>
+  </button><!----><!--?-->
+    </div>
+  </details><!----><!--?-->
+    </ha-card>"
+`;
+
+exports[`state matrix (chip default) > online: hero + mini-stats + sections + kebab render 1`] = `
+"<!----><ha-card class="card chip is-on" data-variant="chip" data-stats-style="chips" data-header="left" style="">
+      <div class="head"><!--?lit--><!--?lit--><button type="button" class="hero-media-btn" title="Open device page" data-device-page="dev-1" aria-label="Open device page for Jetson Orin NX 16GB (device image)"><!--?lit--><span aria-hidden="true" class="icon-box lg bare">
+    <!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="13" height="10" rx="1.5"></rect><path d="M8 18h3"></path><path d="M9.5 14v4"></path><rect x="15" y="9" width="6" height="11" rx="1.5"></rect></svg>
+  </span></button>
+        <!--?lit--><div class="meta">
+      <!--?lit--><button type="button" class="name name-btn" title="Open device page" data-device-page="dev-1" aria-label="Open device page for Jetson Orin NX 16GB"><!--?lit-->Jetson Orin NX 16GB</button>
+      <!--?lit--><div class="status">
+      <span class="sr-only" role="status"><!--?lit-->online · uptime 6d 22h</span>
+      <!--?lit--><button type="button" class="status-activate" data-entity-id="binary_sensor.jetson_orin_nx_16gb_agent_connected" aria-label="Agent connection status: online — open details">
+            <span aria-hidden="true" class="dot live"></span><!--?lit-->online
+          </button>
+      <!--?lit--><span class="sep" aria-hidden="true">·</span>
+            <!--?lit--><button type="button" class="status-activate mono" data-entity-id="sensor.jetson_orin_nx_16gb_uptime" aria-label="Uptime 6d 22h — open details">
+                  uptime <!--?lit-->6d 22h
+                </button><!--?-->
+    </div>
+    </div>
+        <!--?lit--><div class="mini-stats"><!--?lit--><!----><button type="button" class="mini-stat stat-cell" data-stat="gpu" data-entity-id="sensor.jetson_orin_nx_16gb_gpu_utilization" title="GPU utilization as reported by the driver">
+    <!--?lit--><span class="mlabel"><!--?lit-->GPU</span><span class="mval mono"><!--?lit-->87%</span>
+  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="cpu" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_utilization" title="CPU utilization across all cores">
+    <!--?lit--><span class="mlabel"><!--?lit-->CPU</span><span class="mval mono"><!--?lit-->12%</span>
+  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="memory" data-entity-id="sensor.jetson_orin_nx_16gb_memory_used" title="Memory share of the capacity the module reports">
+    <!--?lit--><span class="mlabel"><!--?lit-->MEMORY</span><span class="mval mono"><!--?lit-->67%</span>
+  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="power" data-entity-id="sensor.jetson_orin_nx_16gb_power_total" title="Instant total device power draw">
+    <!--?lit--><span class="mlabel"><!--?lit-->PWR</span><span class="mval mono"><!--?lit-->38 W</span>
+  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="fan" data-entity-id="sensor.jetson_orin_nx_16gb_fan_speed" title="Tachometer revolutions per minute">
+    <!--?lit--><span class="mlabel"><!--?lit-->FAN</span><span class="mval mono"><!--?lit-->45%</span>
+  </button><!----></div>
+        <!--?lit--><button type="button" class="menu-btn" aria-label="Card menu" aria-haspopup="menu" aria-expanded="false" aria-controls="jolt-menu">
+    ⋮
+  </button>
+        <!--?lit--><!--?--></div>
+      <!--?lit-->
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><details class="panel" data-panel="temperature">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4a2 2 0 0 0-4 0v10.1a4 4 0 1 0 4 0Z"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Temperature</span>
+      <!--?lit--><span class="panel-summary"><!--?lit-->43 °C</span>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Zone temperature from the onboard thermal sensors" data-entity-id="sensor.jetson_orin_nx_16gb_temperature_composite">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->composite</span><span class="rval mono"><!--?lit-->40 °C</span>
+  </button><!----><!----><button type="button" class="row" title="Zone temperature from the onboard thermal sensors" data-entity-id="sensor.jetson_orin_nx_16gb_temperature_cpu">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->cpu</span><span class="rval mono"><!--?lit-->52 °C</span>
+  </button><!----><!----><button type="button" class="row" title="Zone temperature from the onboard thermal sensors" data-entity-id="sensor.jetson_orin_nx_16gb_temperature_gpu">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->gpu</span><span class="rval mono"><!--?lit-->43 °C</span>
+  </button><!----><!----><button type="button" class="row" title="Zone temperature from the onboard thermal sensors" data-entity-id="sensor.jetson_orin_nx_16gb_temperature_tj">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->tj</span><span class="rval mono"><!--?lit-->43 °C</span>
+  </button><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="clocks">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span>
+      <span class="panel-label"><!--?lit-->CPU &amp; GPU clocks</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_governor" title="CPU frequency from the CPU governor sensor — opens the CPU governor entity" aria-label="Open CPU governor details: 2601 MHz"><!--?lit-->2601 MHz</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Fastest per-core frequency from the CPU governor sensor's frequencies attribute — opens the CPU governor entity" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_governor" aria-label="CPU frequency from the CPU governor sensor — opens the CPU governor entity">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->CPU freq (governor)</span><span class="rval mono"><!--?lit-->2601 MHz</span>
+  </button><!----><!----><button type="button" class="row" title="GPU frequency as reported by the clock subsystem — opens the GPU frequency entity" data-entity-id="sensor.jetson_orin_nx_16gb_gpu_frequency">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->GPU freq</span><span class="rval mono"><!--?lit-->1575 MHz</span>
+  </button><!----><!----><div class="row" title="The jetson_clocks locked-frequency performance switch">
+        <button type="button" class="rlabel" data-entity-id="switch.jetson_orin_nx_16gb_jetson_clocks_switch" aria-label="Open details for jetson clocks switch"><!--?lit-->jetson clocks switch</button>
+        <input class="toggle" type="checkbox" role="switch" aria-label="jetson clocks switch">
+      </div><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="power">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"></path><path d="M18.4 6.6a9 9 0 1 1-12.8 0"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Power</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="select.jetson_orin_nx_16gb_power_mode" title="The power envelope the device is running in — opens the power mode entity" aria-label="Open power mode details: MAXN"><!--?lit-->MAXN</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Instant total device power draw" data-entity-id="sensor.jetson_orin_nx_16gb_power_total">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->Power total</span><span class="rval mono"><!--?lit-->38 W</span>
+  </button><!----><!----><button type="button" class="row" title="Power draw on this voltage rail" data-entity-id="sensor.jetson_orin_nx_16gb_power_vdd_cpu_soc_mss">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->power vdd cpu soc mss</span><span class="rval mono"><!--?lit-->8 W</span>
+  </button><!----><!----><button type="button" class="row" title="Power draw on this voltage rail" data-entity-id="sensor.jetson_orin_nx_16gb_power_vdd_gpu">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->power vdd gpu</span><span class="rval mono"><!--?lit-->5 W</span>
+  </button><!----><!----><button type="button" class="row" title="Power draw on this voltage rail" data-entity-id="sensor.jetson_orin_nx_16gb_power_vin_sys_5v0">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->power vin sys 5v0</span><span class="rval mono"><!--?lit-->7 W</span>
+  </button><!----><!----><div class="row" title="The power envelope the device is running in">
+        <button type="button" class="rlabel" data-entity-id="select.jetson_orin_nx_16gb_power_mode" aria-label="Open details for power mode"><!--?lit-->power mode</button>
+        <select class="inline-select" aria-label="power mode">
+          <!--?lit--><!----><option value="0W 5W">
+                <!--?lit-->0W 5W
+              </option><!----><!----><option value="10W 10W">
+                <!--?lit-->10W 10W
+              </option><!----><!----><option value="MAXN" selected="">
+                <!--?lit-->MAXN
+              </option><!---->
+        </select>
+      </div><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="fan">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.6"></circle><path d="M12 10.4C12 7.2 13.8 4.8 16 5.6s.4 4-4 4.8Z"></path><path d="M13.4 13.2c2.8 1.6 3.6 4.4 1.6 5.8s-3.6-1.6-1.6-5.8Z"></path><path d="M10.6 13.2c-2.8 1.6-5.2.8-5.6-1.6S8.2 9.6 10.6 13.2Z"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Fan &amp; Cooling</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="fan.jetson_orin_nx_16gb_fan" title="The fan's configured speed profile — opens the fan entity" aria-label="Open fan preset details: quiet"><!--?lit-->quiet</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Fan duty cycle" data-entity-id="fan.jetson_orin_nx_16gb_fan">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->fan</span><span class="rval mono"><!--?lit-->45%</span>
+  </button><!----><!----><button type="button" class="row" title="Tachometer revolutions per minute" data-entity-id="sensor.jetson_orin_nx_16gb_fan_speed">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->fan speed</span><span class="rval mono"><!--?lit-->4200 RPM</span>
+  </button><!----><!----><div class="row" title="The fan's configured speed profile">
+          <button type="button" class="rlabel" aria-label="Open fan details" data-entity-id="fan.jetson_orin_nx_16gb_fan">Preset</button>
+          <select class="inline-select" aria-label="Fan preset">
+            <!--?lit--><!----><option value="quiet" selected="">
+                  <!--?lit-->quiet
+                </option><!----><!----><option value="balanced">
+                  <!--?lit-->balanced
+                </option><!---->
+          </select>
+        </div><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="network">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3a13.5 13.5 0 0 1 3.5 9 13.5 13.5 0 0 1-3.5 9 13.5 13.5 0 0 1-3.5-9A13.5 13.5 0 0 1 12 3Z"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Network</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_board_hostname" title="The board's network hostname — opens the hostname entity" aria-label="Open hostname details: jetsonnx"><!--?lit-->jetsonnx</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="The board's network hostname" data-entity-id="sensor.jetson_orin_nx_16gb_board_hostname">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->hostname</span><span class="rval mono"><!--?lit-->jetsonnx</span>
+  </button><!----><!----><button type="button" class="row" title="Primary LAN address" data-entity-id="sensor.jetson_orin_nx_16gb_board_ip">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->ip</span><span class="rval mono"><!--?lit-->192.168.0.11</span>
+  </button><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="diagnostics">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Diagnostics</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_board_jetpack" title="The JetPack / CUDA release the board runs — opens the Jetpack entity" aria-label="Open Jetpack details: Jetpack 6.2"><!--?lit-->Jetpack 6.2</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="The operating system the device runs" data-entity-id="sensor.jetson_orin_nx_16gb_board_system">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->system</span><span class="rval mono"><!--?lit-->Linux</span>
+  </button><!----><!----><button type="button" class="row" title="The JetPack / CUDA release the board runs" data-entity-id="sensor.jetson_orin_nx_16gb_board_jetpack">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->jetpack</span><span class="rval mono"><!--?lit-->6.2</span>
+  </button><!----><!----><button type="button" class="row" title="The Linux-for-Tegra board-support package version" data-entity-id="sensor.jetson_orin_nx_16gb_board_l4t">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->l4t</span><span class="rval mono"><!--?lit-->36.4.3</span>
+  </button><!----><!--?-->
+    </div>
+  </details><!----><!--?-->
+    </ha-card>"
+`;
+
+exports[`state matrix (chip default) > partial: missing entities collapse sections without error 1`] = `
+"<!----><ha-card class="card chip is-on" data-variant="chip" data-stats-style="chips" data-header="left" style="">
+      <div class="head"><!--?lit--><!--?lit--><button type="button" class="hero-media-btn" title="Open device page" data-device-page="dev-1" aria-label="Open device page for Jetson Orin NX 16GB (device image)"><!--?lit--><span aria-hidden="true" class="icon-box lg bare">
+    <!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="13" height="10" rx="1.5"></rect><path d="M8 18h3"></path><path d="M9.5 14v4"></path><rect x="15" y="9" width="6" height="11" rx="1.5"></rect></svg>
+  </span></button>
+        <!--?lit--><div class="meta">
+      <!--?lit--><button type="button" class="name name-btn" title="Open device page" data-device-page="dev-1" aria-label="Open device page for Jetson Orin NX 16GB"><!--?lit-->Jetson Orin NX 16GB</button>
+      <!--?lit--><div class="status">
+      <span class="sr-only" role="status"><!--?lit-->online</span>
+      <!--?lit--><button type="button" class="status-activate" data-entity-id="binary_sensor.jetson_orin_nx_16gb_agent_connected" aria-label="Agent connection status: online — open details">
+            <span aria-hidden="true" class="dot live"></span><!--?lit-->online
+          </button>
+      <!--?lit-->
+    </div>
+    </div>
+        <!--?lit--><div class="mini-stats"><!--?lit--><!----><button type="button" class="mini-stat stat-cell" data-stat="gpu" data-entity-id="sensor.jetson_orin_nx_16gb_gpu_utilization" title="GPU utilization as reported by the driver">
+    <!--?lit--><span class="mlabel"><!--?lit-->GPU</span><span class="mval mono"><!--?lit-->87%</span>
+  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="cpu" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_utilization" title="CPU utilization across all cores">
+    <!--?lit--><span class="mlabel"><!--?lit-->CPU</span><span class="mval mono"><!--?lit-->12%</span>
+  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="memory" data-entity-id="sensor.jetson_orin_nx_16gb_memory_used" title="Memory share of the capacity the module reports">
+    <!--?lit--><span class="mlabel"><!--?lit-->MEMORY</span><span class="mval mono"><!--?lit-->67%</span>
+  </button><!----></div>
+        <!--?lit--><button type="button" class="menu-btn" aria-label="Card menu" aria-haspopup="menu" aria-expanded="false" aria-controls="jolt-menu">
+    ⋮
+  </button>
+        <!--?lit--><!--?--></div>
+      <!--?lit-->
+      <!--?lit-->
+      <!--?lit-->
+    </ha-card>"
+`;
+
+exports[`variants > compact: hero + kebab, no data surface 1`] = `
+"<!----><ha-card class="card compact is-on" data-variant="compact" data-stats-style="none" data-header="left" style="">
+      <div class="head"><!--?lit--><!--?lit--><button type="button" class="hero-media-btn" title="Open device page" data-device-page="dev-1" aria-label="Open device page for Jetson Orin NX 16GB (device image)"><!--?lit--><span aria-hidden="true" class="icon-box bare">
+    <!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="13" height="10" rx="1.5"></rect><path d="M8 18h3"></path><path d="M9.5 14v4"></path><rect x="15" y="9" width="6" height="11" rx="1.5"></rect></svg>
+  </span></button> <!--?lit--><div class="meta">
+      <!--?lit--><button type="button" class="name name-btn" title="Open device page" data-device-page="dev-1" aria-label="Open device page for Jetson Orin NX 16GB"><!--?lit-->Jetson Orin NX 16GB</button>
+      <!--?lit--><div class="status">
+      <span class="sr-only" role="status"><!--?lit-->online · uptime 6d 22h</span>
+      <!--?lit--><button type="button" class="status-activate" data-entity-id="binary_sensor.jetson_orin_nx_16gb_agent_connected" aria-label="Agent connection status: online — open details">
+            <span aria-hidden="true" class="dot live"></span><!--?lit-->online
+          </button>
+      <!--?lit--><span class="sep" aria-hidden="true">·</span>
+            <!--?lit--><button type="button" class="status-activate mono" data-entity-id="sensor.jetson_orin_nx_16gb_uptime" aria-label="Uptime 6d 22h — open details">
+                  uptime <!--?lit-->6d 22h
+                </button><!--?-->
+    </div>
+    </div> <!--?lit--><button type="button" class="menu-btn" aria-label="Card menu" aria-haspopup="menu" aria-expanded="false" aria-controls="jolt-menu">
+    ⋮
+  </button> <!--?lit--><!--?--></div>
+      <!--?lit-->
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><details class="panel" data-panel="temperature">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4a2 2 0 0 0-4 0v10.1a4 4 0 1 0 4 0Z"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Temperature</span>
+      <!--?lit--><span class="panel-summary"><!--?lit-->43 °C</span>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Zone temperature from the onboard thermal sensors" data-entity-id="sensor.jetson_orin_nx_16gb_temperature_composite">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->composite</span><span class="rval mono"><!--?lit-->40 °C</span>
+  </button><!----><!----><button type="button" class="row" title="Zone temperature from the onboard thermal sensors" data-entity-id="sensor.jetson_orin_nx_16gb_temperature_cpu">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->cpu</span><span class="rval mono"><!--?lit-->52 °C</span>
+  </button><!----><!----><button type="button" class="row" title="Zone temperature from the onboard thermal sensors" data-entity-id="sensor.jetson_orin_nx_16gb_temperature_gpu">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->gpu</span><span class="rval mono"><!--?lit-->43 °C</span>
+  </button><!----><!----><button type="button" class="row" title="Zone temperature from the onboard thermal sensors" data-entity-id="sensor.jetson_orin_nx_16gb_temperature_tj">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->tj</span><span class="rval mono"><!--?lit-->43 °C</span>
+  </button><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="clocks">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span>
+      <span class="panel-label"><!--?lit-->CPU &amp; GPU clocks</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_governor" title="CPU frequency from the CPU governor sensor — opens the CPU governor entity" aria-label="Open CPU governor details: 2601 MHz"><!--?lit-->2601 MHz</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Fastest per-core frequency from the CPU governor sensor's frequencies attribute — opens the CPU governor entity" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_governor" aria-label="CPU frequency from the CPU governor sensor — opens the CPU governor entity">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->CPU freq (governor)</span><span class="rval mono"><!--?lit-->2601 MHz</span>
+  </button><!----><!----><button type="button" class="row" title="GPU frequency as reported by the clock subsystem — opens the GPU frequency entity" data-entity-id="sensor.jetson_orin_nx_16gb_gpu_frequency">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->GPU freq</span><span class="rval mono"><!--?lit-->1575 MHz</span>
+  </button><!----><!----><div class="row" title="The jetson_clocks locked-frequency performance switch">
+        <button type="button" class="rlabel" data-entity-id="switch.jetson_orin_nx_16gb_jetson_clocks_switch" aria-label="Open details for jetson clocks switch"><!--?lit-->jetson clocks switch</button>
+        <input class="toggle" type="checkbox" role="switch" aria-label="jetson clocks switch">
+      </div><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="power">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"></path><path d="M18.4 6.6a9 9 0 1 1-12.8 0"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Power</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="select.jetson_orin_nx_16gb_power_mode" title="The power envelope the device is running in — opens the power mode entity" aria-label="Open power mode details: MAXN"><!--?lit-->MAXN</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Instant total device power draw" data-entity-id="sensor.jetson_orin_nx_16gb_power_total">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->Power total</span><span class="rval mono"><!--?lit-->38 W</span>
+  </button><!----><!----><button type="button" class="row" title="Power draw on this voltage rail" data-entity-id="sensor.jetson_orin_nx_16gb_power_vdd_cpu_soc_mss">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->power vdd cpu soc mss</span><span class="rval mono"><!--?lit-->8 W</span>
+  </button><!----><!----><button type="button" class="row" title="Power draw on this voltage rail" data-entity-id="sensor.jetson_orin_nx_16gb_power_vdd_gpu">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->power vdd gpu</span><span class="rval mono"><!--?lit-->5 W</span>
+  </button><!----><!----><button type="button" class="row" title="Power draw on this voltage rail" data-entity-id="sensor.jetson_orin_nx_16gb_power_vin_sys_5v0">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->power vin sys 5v0</span><span class="rval mono"><!--?lit-->7 W</span>
+  </button><!----><!----><div class="row" title="The power envelope the device is running in">
+        <button type="button" class="rlabel" data-entity-id="select.jetson_orin_nx_16gb_power_mode" aria-label="Open details for power mode"><!--?lit-->power mode</button>
+        <select class="inline-select" aria-label="power mode">
+          <!--?lit--><!----><option value="0W 5W">
+                <!--?lit-->0W 5W
+              </option><!----><!----><option value="10W 10W">
+                <!--?lit-->10W 10W
+              </option><!----><!----><option value="MAXN" selected="">
+                <!--?lit-->MAXN
+              </option><!---->
+        </select>
+      </div><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="fan">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.6"></circle><path d="M12 10.4C12 7.2 13.8 4.8 16 5.6s.4 4-4 4.8Z"></path><path d="M13.4 13.2c2.8 1.6 3.6 4.4 1.6 5.8s-3.6-1.6-1.6-5.8Z"></path><path d="M10.6 13.2c-2.8 1.6-5.2.8-5.6-1.6S8.2 9.6 10.6 13.2Z"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Fan &amp; Cooling</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="fan.jetson_orin_nx_16gb_fan" title="The fan's configured speed profile — opens the fan entity" aria-label="Open fan preset details: quiet"><!--?lit-->quiet</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Fan duty cycle" data-entity-id="fan.jetson_orin_nx_16gb_fan">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->fan</span><span class="rval mono"><!--?lit-->45%</span>
+  </button><!----><!----><button type="button" class="row" title="Tachometer revolutions per minute" data-entity-id="sensor.jetson_orin_nx_16gb_fan_speed">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->fan speed</span><span class="rval mono"><!--?lit-->4200 RPM</span>
+  </button><!----><!----><div class="row" title="The fan's configured speed profile">
+          <button type="button" class="rlabel" aria-label="Open fan details" data-entity-id="fan.jetson_orin_nx_16gb_fan">Preset</button>
+          <select class="inline-select" aria-label="Fan preset">
+            <!--?lit--><!----><option value="quiet" selected="">
+                  <!--?lit-->quiet
+                </option><!----><!----><option value="balanced">
+                  <!--?lit-->balanced
+                </option><!---->
+          </select>
+        </div><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="network">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3a13.5 13.5 0 0 1 3.5 9 13.5 13.5 0 0 1-3.5 9 13.5 13.5 0 0 1-3.5-9A13.5 13.5 0 0 1 12 3Z"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Network</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_board_hostname" title="The board's network hostname — opens the hostname entity" aria-label="Open hostname details: jetsonnx"><!--?lit-->jetsonnx</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="The board's network hostname" data-entity-id="sensor.jetson_orin_nx_16gb_board_hostname">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->hostname</span><span class="rval mono"><!--?lit-->jetsonnx</span>
+  </button><!----><!----><button type="button" class="row" title="Primary LAN address" data-entity-id="sensor.jetson_orin_nx_16gb_board_ip">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->ip</span><span class="rval mono"><!--?lit-->192.168.0.11</span>
+  </button><!----><!--?-->
+    </div>
+  </details><!----><!----><details class="panel" data-panel="diagnostics">
+    <summary>
+      <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg></span>
+      <span class="panel-label"><!--?lit-->Diagnostics</span>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_board_jetpack" title="The JetPack / CUDA release the board runs — opens the Jetpack entity" aria-label="Open Jetpack details: Jetpack 6.2"><!--?lit-->Jetpack 6.2</button>
+    </summary>
+    <div class="panel-body">
+      <!--?lit-->
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="The operating system the device runs" data-entity-id="sensor.jetson_orin_nx_16gb_board_system">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->system</span><span class="rval mono"><!--?lit-->Linux</span>
+  </button><!----><!----><button type="button" class="row" title="The JetPack / CUDA release the board runs" data-entity-id="sensor.jetson_orin_nx_16gb_board_jetpack">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->jetpack</span><span class="rval mono"><!--?lit-->6.2</span>
+  </button><!----><!----><button type="button" class="row" title="The Linux-for-Tegra board-support package version" data-entity-id="sensor.jetson_orin_nx_16gb_board_l4t">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->l4t</span><span class="rval mono"><!--?lit-->36.4.3</span>
+  </button><!----><!--?-->
+    </div>
+  </details><!----><!--?-->
+    </ha-card>"
+`;

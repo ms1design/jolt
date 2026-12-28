@@ -1,0 +1,23 @@
+version: 2
+updates:
+  # the action pins in .github/workflows/*.yml
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  # the agent package (client/pyproject.toml). The HA test pin
+  # (requirements-dev.txt) moves deliberately with the supported
+  # Home Assistant version — not by bot.
+  - package-ecosystem: pip
+    directory: /client
+    schedule:
+      interval: weekly
+  # the card bundle and the browser suite
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /e2e
+    schedule:
+      interval: weekly

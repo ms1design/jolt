@@ -1,0 +1,149 @@
+# Throttle watch — know the moment the device starts thermal clocking.
+#
+# Fires when a jolt OC/throttle event counter ticks up (the board's own
+# accounting of clock throttling episodes) or when the jolt GPU sensor's
+# ``throttle_active`` attribute engages.
+#
+# Requires the jolt integration.
+# version 1.0.0 — jolt https://github.com/ms1design/jolt
+blueprint:
+  name: Jolt · throttle watch
+  description: |
+    <center><b>⚡ Jolt — Throttle Watch</b><br>by <b>ms1design</b> · <a href="https://github.com/ms1design/jolt">github.com/ms1design/jolt</a></center>
+
+    Know the moment the device starts thermal-clocking — from the board's own accounting, not a
+    guesswork threshold. Two independent signals, one alert: the OC event counters that jolt
+    mirrors from the SoC clock-throttle statistics, and the live `throttle_active` flag on the
+    GPU frequency sensor (GB10 / DGX Spark).
+
+    <details>
+    <summary><b>How it behaves</b></summary>
+
+    - **Counter rise** — fires when a selected OC counter increases. Declines, resets and
+      non-numeric states are filtered; only a true `from < to` transition counts.
+    - **Throttle flag engages** — fires when `throttle_active` flips false→true on a selected
+      sensor. Re-engages after each clear; already-on states do not re-fire.
+    - **Either signal notifies** with the reason baked into the message (which sensor, from/to
+      values for counters).
+    - **Cooldown** — a template guard compares `last_triggered`, default 30 min, tunable 0–240.
+
+    </details>
+
+    <details>
+    <summary><b>Inputs</b></summary>
+
+    - **OC event counters** — jolt `*_oc_*_events` sensors. Optional; skip to rely on the flag only.
+    - **Throttle-flag sensors** — jolt sensors carrying `throttle_active` (GB10 / DGX Spark: the
+      GPU frequency sensor). Optional.
+    - **Notify targets** — required for any output; the blueprint is inert without them.
+    - **Cooldown minutes** — minimum spacing between alerts.
+
+    </details>
+
+    <details>
+    <summary><b>Good to know</b></summary>
+
+    - Throttle attributes ride different sensors per family — on Tor/GB10 check the GPU frequency
+      sensor's attributes; the picker accepts any entity with the attribute.
+    - Counter resets (reboot) decrease the value and correctly do not alert.
+    - Pair with *Thermal Guardian*: this one says *that* it clocked; that one says *how hot*.
+
+    </details>
+
+    ---
+    <center>⚡ <a href="https://github.com/ms1design/jolt#readme">README</a> · <a href="https://github.com/ms1design/jolt/issues">Issues</a> · <a href="https://github.com/ms1design/jolt/discussions">Discussions</a> · <a href="https://github.com/ms1design/jolt/blob/main/blueprints/automation">More blueprints</a></center>
+  domain: automation
+  author: ms1design
+  source_url: https://github.com/ms1design/jolt/blob/main/blueprints/automation/throttle-watch.yaml
+  input:
+    counter_entities:
+      name: OC event counters
+      description: Jolt counters whose increase means clock-throttling happened.
+      selector:
+        entity:
+          integration: jolt
+          multiple: true
+      default: []
+    status_entities:
+      name: Throttle-flag sensors
+      description: >-
+        Jolt sensors carrying the throttle_active attribute (on GB10 / DGX
+        Spark: the GPU frequency sensor).
+      selector:
+        entity:
+          integration: jolt
+          multiple: true
+      default: []
+    notify_targets:
+      name: Notify
+      selector:
+        entity:
+          multiple: true
+          domain: notify
+      default: []
+    cooldown_minutes:
+      name: Cooldown (minutes)
+      description: Minimum time between two alerts.
+      selector:
+        number:
+          min: 0
+          max: 240
+          step: 5
+          unit_of_measurement: min
+          mode: box
+      default: 30
+mode: single
+trigger_variables:
+  counter_entities: !input counter_entities
+  status_entities: !input status_entities
+  cooldown_minutes: !input cooldown_minutes
+trigger:
+  - platform: state
+    entity_id: !input counter_entities
+  - platform: state
+    entity_id: !input status_entities
+condition:
+  - condition: or
+    conditions:
+      - condition: and
+        conditions:
+          - condition: template
+            value_template: "{{ trigger.entity_id in counter_entities }}"
+          - condition: template
+            value_template: >-
+              {{ trigger.to_state is not none and trigger.from_state is not none
+              and trigger.to_state.state | is_number
+              and trigger.from_state.state | is_number
+              and trigger.to_state.state | float > trigger.from_state.state | float }}
+      - condition: and
+        conditions:
+          - condition: template
+            value_template: "{{ trigger.entity_id in status_entities }}"
+          - condition: template
+            value_template: >-
+              {{ trigger.to_state is not none
+              and trigger.to_state.attributes.get('throttle_active', false) | bool
+              and not (trigger.from_state is not none
+              and trigger.from_state.attributes.get('throttle_active', false) | bool) }}
+  - condition: template
+    value_template: >-
+      {{ cooldown_minutes == 0 or this.attributes.last_triggered is none or
+      (now() - this.attributes.last_triggered).total_seconds() >= cooldown_minutes * 60 }}
+action:
+  - variables:
+      reason: >-
+        {% if trigger.entity_id in status_entities
+        and trigger.to_state.attributes.get('throttle_active', false) | bool %}
+        thermal throttle flag active on {{ trigger.to_state.name }}
+        {% else %}
+        clock-throttle counter rose on {{ trigger.to_state.name }}
+        ({{ trigger.from_state.state }} → {{ trigger.to_state.state }})
+        {% endif %}
+  - condition: template
+    value_template: "{{ notify_targets | length > 0 }}"
+  - action: notify.send_message
+    target:
+      entity_id: !input notify_targets
+    data:
+      title: "Thermal throttling"
+      message: "{{ reason }} — consider more cooling or a quieter power mode."

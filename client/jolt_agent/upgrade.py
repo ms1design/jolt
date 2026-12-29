@@ -69,8 +69,11 @@ install fails safely and the old release keeps serving. That one
 transition is carried by re-running ``client/install.sh`` on the host
 (its migration hook stops the old unit, copies the state dir and removes
 the old artifacts — see the README, "Upgrading from jetson-agent").
-Every update within ``jolt-agent`` uses this flow unchanged.
-"""
+Every update within ``jolt-agent`` uses this flow unchanged. The release
+wheelhouse carries a ``jetson-stats`` wheel (a jolt-agent dependency on
+aarch64 Linux), and the new venv then pins ``jetson-stats`` to the exact
+version already running in the current venv, keeping the client paired with
+the untouched system ``jtop.service``."""
 
 from __future__ import annotations
 
@@ -78,6 +81,7 @@ import asyncio
 import ctypes
 import errno
 import hmac
+import importlib.metadata
 import json
 import logging
 import os
@@ -129,6 +133,8 @@ AGENT_UNIT = "jolt-agent.service"
 MANIFEST_FILENAME = "manifest.json"
 WHEELHOUSE_DIR = "wheelhouse"
 RELEASE_PACKAGE = "jolt-agent"  # the distribution installed from the wheelhouse
+JETSON_STATS_PACKAGE = "jetson-stats"
+JETSON_STATS_FLOOR = "7.2.0"
 
 DOWNLOAD_TIMEOUT = 300.0
 DOWNLOAD_ATTEMPTS = 3
@@ -172,6 +178,8 @@ GATE_EXEMPT_PATHS: frozenset[str] = frozenset({UPGRADE_ROUTE, UPGRADE_STATUS_ROU
 SELFCHECK_SOURCE = """
 import asyncio
 import json
+
+import jtop
 
 from jolt_agent import __version__
 from jolt_agent.identity import IdentityResolver
@@ -478,6 +486,14 @@ class _StageAbortedError(Exception):
     """Internal: a stage already recorded its failure and stopped the pipeline."""
 
 
+def _installed_jetson_stats_version() -> str | None:
+    """Version of ``jetson-stats`` installed in the running agent venv."""
+    try:
+        return importlib.metadata.version(JETSON_STATS_PACKAGE)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
 def _manifest_version(release_dir: Path) -> str | None:
     """The ``version`` recorded in a release's manifest; None when unreadable."""
     try:
@@ -753,6 +769,29 @@ class UpgradeManager:
             await self._fail(
                 "venv_build_failed",
                 _exec_detail(install, "offline pip install"),
+                release_dir=release_dir,
+            )
+            raise _StageAbortedError
+        # The wheelhouse seeds jetson-stats as a jolt-agent dependency so
+        # older upgrade code still builds a jtop-capable venv. Align to the
+        # exact version already paired with this host's jtop.service: a venv
+        # without it silently falls back to the Spark/proc provider on Jetson
+        # (all jtop sections/controls disappear), and a minor mismatch is
+        # fatal in jtop.start().
+        jtop_version = await asyncio.to_thread(_installed_jetson_stats_version)
+        jtop_spec = (
+            f"{JETSON_STATS_PACKAGE}=={jtop_version}"
+            if jtop_version is not None
+            else f"{JETSON_STATS_PACKAGE}>={JETSON_STATS_FLOOR}"
+        )
+        install_jtop = await self._executor.run(
+            [str(venv_python), "-m", "pip", "install", jtop_spec],
+            timeout=VENV_BUILD_TIMEOUT,
+        )
+        if install_jtop.returncode != 0:
+            await self._fail(
+                "venv_build_failed",
+                _exec_detail(install_jtop, "jetson-stats install"),
                 release_dir=release_dir,
             )
             raise _StageAbortedError

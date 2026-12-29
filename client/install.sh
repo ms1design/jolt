@@ -628,21 +628,45 @@ fetch_and_unpack_release() {
 build_venv() {
     local ver="$ARG_VERSION"
     local venv="${RELEASE_DIR}/venv"
-    # Completeness, not bare existence: a venv left half-built by a failed
-    # run (rollback keeps pre-seeded release dirs) lacks the console script
-    # and poisons the re-run with a 203/EXEC loop — rebuild instead.
-    if [[ ! -x "${venv}/bin/jolt-agent" ]] || (( DRY_RUN )); then
+    local pin agent_ok=0 jtop_ok=0
+    # Completeness, not bare existence: a self-upgrade- or failed-run-created
+    # venv can have the console script but lack jetson-stats (never bundled in
+    # the release wheelhouse), or carry the wrong agent version. Repair only
+    # the missing pieces instead of rebuilding/reinstalling everything.
+    if (( DRY_RUN )); then
         do_run python3 -m venv "$venv"
-        local pin
         pin="$(jtop_pin)"
         [[ -n "$pin" ]] || pin=">=${JTOP_FLOOR}"
         if [[ -d "${RELEASE_DIR}/wheelhouse" ]]; then
-            # Offline: wheelhouse carries the agent wheel;
-            # jetson-stats is NEVER bundled (license) — pip from PyPI.
+            # Offline: wheelhouse carries the agent wheel + runtime deps
+            # (including jetson-stats); the PyPI install is a repair fallback.
             do_run "${venv}/bin/pip" install --no-index --find-links "${RELEASE_DIR}/wheelhouse" "jolt-agent==${ver}"
             do_run "${venv}/bin/pip" install "jetson-stats${pin}"
         else
             do_run "${venv}/bin/pip" install "${RELEASE_DIR}"
+            do_run "${venv}/bin/pip" install "jetson-stats${pin}"
+        fi
+    else
+        if [[ -x "${venv}/bin/jolt-agent" && -x "${venv}/bin/python" ]] \
+            && "${venv}/bin/python" -c 'import sys; from importlib.metadata import version; sys.exit(0 if version("jolt-agent") == sys.argv[1] else 1)' "$ver" >/dev/null 2>&1; then
+            agent_ok=1
+        fi
+        if [[ -x "${venv}/bin/python" ]] \
+            && "${venv}/bin/python" -c 'import jtop' >/dev/null 2>&1; then
+            jtop_ok=1
+        fi
+        if (( ! agent_ok )); then
+            do_run python3 -m venv "$venv"
+            if [[ -d "${RELEASE_DIR}/wheelhouse" ]]; then
+                do_run "${venv}/bin/pip" install --no-index --find-links "${RELEASE_DIR}/wheelhouse" "jolt-agent==${ver}"
+            else
+                do_run "${venv}/bin/pip" install "${RELEASE_DIR}"
+            fi
+        fi
+        if (( ! jtop_ok )) \
+            && ! "${venv}/bin/python" -c 'import jtop' >/dev/null 2>&1; then
+            pin="$(jtop_pin)"
+            [[ -n "$pin" ]] || pin=">=${JTOP_FLOOR}"
             do_run "${venv}/bin/pip" install "jetson-stats${pin}"
         fi
     fi
@@ -671,7 +695,8 @@ maybe_system_jtop() {
 # system jetson-stats is the fresh-device case, not an exception), and the
 # packaged unit (venv ``share/jetson_stats/jtop.service``) is installed
 # verbatim so the service bit-for-bit matches the pin. The release wheelhouse
-# deliberately does NOT carry jetson-stats (license) — PyPI is the source.
+# carries a jetson-stats wheel as a jolt-agent dependency on aarch64 Linux;
+# PyPI remains the repair fallback for cached/partial venvs.
 # Never downgrades; never blocks the install: any failure degrades to a
 # warning and the pre-existing alignment contract (pin == system at provision
 # time) still holds on the happy path.

@@ -587,9 +587,10 @@ def test_github_release_ships_agent_channel() -> None:
     for fragment in (
         'python -m pip download --dest "$dir" --only-binary=:all:',
         "--platform manylinux2014_aarch64 --implementation cp",
-        "--abi \"${{ matrix.abi }}\" 'aiohttp>=3.12,<4'",
+        "--abi \"${{ matrix.abi }}\" 'aiohttp>=3.12,<4' 'jetson-stats==7.3.0'",
         "python -m pip install --dry-run --ignore-installed --no-index",
         '--platform manylinux2014_aarch64 --target "$target"',
+        "'aiohttp>=3.12,<4' 'jetson-stats==7.3.0'",
     ):
         assert fragment in wheel_run, fragment
     assert any(step.get("uses") == "actions/upload-artifact@v7" for step in wheel_steps)
@@ -898,6 +899,9 @@ def test_repo_publication_readiness() -> None:
     pyproject = (REPO_ROOT / "client" / "pyproject.toml").read_text()
     assert '"Mieszko Syty"' in pyproject
     assert "mieszko@ms1design.pl" in pyproject
+    # aarch64 Linux devices get the jtop client as a runtime dependency (the
+    # release wheelhouse seeds the same wheel for offline self-upgrade)
+    assert "jetson-stats>=7.2,<8; sys_platform == 'linux'" in pyproject
     # the agent ships under AGPL-3.0-or-later: the license TEXT must ride
     # the distribution (GPL §4) and the PyPI page must stand alone
     client_dir = REPO_ROOT / "client"

@@ -24,12 +24,11 @@ The contract: the staged, rollbackable procedure:
    points at a non-canonical directory.
 3. Health-gate passed ⇒ write the upgrade state file (``pending``), then
    atomically flip the ``current`` symlink (tmp symlink + rename + dir fsync —
-   it can never dangle) and queue ``systemctl --no-block restart
-   jolt-agent.service`` (polkit ``manage-units`` grant). ``--no-block`` is
-   mandatory: a blocking ``systemctl restart`` runs in the service's own
-   cgroup and systemd kills it with SIGTERM (exit -15) before the restart
-   completes, which the old process misreads as a rejected restart and rolls
-   back.
+   it can never dangle) and terminate the process non-zero so systemd's
+   ``Restart=on-failure`` starts the new release. A systemctl restart from
+   inside the service cgroup is racy: systemd kills the client with SIGTERM
+   (exit -15) while stopping the old agent, which the old process can
+   misread as a rejected restart and roll back.
 4. Post-start handshake (30 s budget): the **new** process reads the state
    file at app startup, verifies (running version == target, release dir
    present) and marks it ``ok``. On failure — or when verification never
@@ -82,6 +81,7 @@ the untouched system ``jtop.service``."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ctypes
 import errno
 import hmac
@@ -95,13 +95,13 @@ import tarfile
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path, PurePosixPath
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, cast
 
 import aiohttp
 from aiohttp import web
 
 from jolt_agent import __version__
-from jolt_agent.binaries import PYTHON_BIN, SYSTEMCTL_BIN
+from jolt_agent.binaries import PYTHON_BIN
 from jolt_agent.code_digest import code_digest
 from jolt_agent.code_digest import sha256_file as _sha256_file
 from jolt_agent.control import (
@@ -146,7 +146,6 @@ DOWNLOAD_RETRY_DELAYS = (0.5, 1.5)
 VENV_CREATE_TIMEOUT = 120.0
 VENV_BUILD_TIMEOUT = 600.0
 SELF_CHECK_TIMEOUT = 60.0
-RESTART_TIMEOUT = 30.0
 
 #: Floor for staging a release (tarball + unpack + venv): fail fast below.
 MIN_STAGE_FREE_BYTES: Final = 512 * 1024 * 1024
@@ -498,6 +497,23 @@ def _installed_jetson_stats_version() -> str | None:
         return None
 
 
+RestartTrigger = Callable[[], None]
+
+
+def _exit_for_restart() -> None:
+    """Terminate self non-zero so systemd restarts into the new ``current``.
+
+    No systemctl/polkit round-trip: the agent runs in the unit's own cgroup,
+    so a restart client can be killed by systemd's stop job mid-request.
+    ``os._exit(1)`` satisfies ``Restart=on-failure`` deterministically.
+    """
+    LOGGER.info("exiting for systemd restart")
+    for handler in logging.getLogger("jolt_agent").handlers:
+        with contextlib.suppress(Exception):
+            handler.flush()
+    os._exit(1)
+
+
 def _manifest_version(release_dir: Path) -> str | None:
     """The ``version`` recorded in a release's manifest; None when unreadable."""
     try:
@@ -541,6 +557,10 @@ class UpgradeManager:
         self._staging_dir = self._state_dir / STAGING_DIR
         self._state_path = self._state_dir / UPGRADE_STATE_FILENAME
         self._executor: Executor = executor if executor is not None else SubprocessExecutor()
+        restart = getattr(self._executor, "request_restart", None)
+        self._restart: RestartTrigger = (
+            cast("RestartTrigger", restart) if callable(restart) else _exit_for_restart
+        )
         self._downloader: ReleaseDownloader = (
             downloader if downloader is not None else AiohttpDownloader()
         )
@@ -866,14 +886,15 @@ class UpgradeManager:
             await asyncio.to_thread(atomic_flip, self._current_link, release_dir)
             await self._prune(protect={release_dir, previous_path})
 
-        self._set_stage(
-            "restarting", version=version, detail=f"systemctl --no-block restart {AGENT_UNIT}"
+        self._set_stage("restarting", version=version, detail="exiting for systemd restart")
+        LOGGER.info(
+            "upgrade staged; requesting restart",
+            extra={"version": version, "previous": previous_version},
         )
-        result = await self._executor.run(
-            [SYSTEMCTL_BIN, "--no-block", "restart", AGENT_UNIT], timeout=RESTART_TIMEOUT
-        )
-        if result.returncode != 0:
-            detail = _exec_detail(result, "systemctl --no-block restart")
+        try:
+            self._restart()
+        except Exception as exc:
+            detail = f"{type(exc).__name__}: {exc}"
             if same_version_swap and backup_path is not None:
                 await asyncio.to_thread(
                     _swap_canonical_release_sync, canonical_dir, backup_path, release_dir
@@ -889,10 +910,6 @@ class UpgradeManager:
                     await asyncio.to_thread(atomic_flip, self._current_link, previous_path)
                 await self._fail("restart_failed", f"restart rejected: {detail}", version=version)
             return
-        LOGGER.info(
-            "upgrade staged; restart issued",
-            extra={"version": version, "previous": previous_version},
-        )
 
     async def _prune(self, protect: set[Path | None]) -> None:
         """Keep the last 2 releases: protected targets stay, everything else goes."""
@@ -1078,13 +1095,13 @@ class UpgradeManager:
                 "rollback_attempts": attempts + 1,
             },
         )
-        result = await self._executor.run(
-            [SYSTEMCTL_BIN, "--no-block", "restart", AGENT_UNIT], timeout=RESTART_TIMEOUT
-        )
-        if result.returncode != 0:
+        LOGGER.info("rollback restart requested", extra={"reason": reason})
+        try:
+            self._restart()
+        except Exception as exc:
             LOGGER.error(
-                "rollback restart rejected — manual intervention may be required",
-                extra={"stderr": result.stderr[:200]},
+                "rollback restart failed — manual intervention may be required",
+                extra={"error": str(exc)[:200]},
             )
         # State stays ``rolling_back``: the next boot completes it.
         return None

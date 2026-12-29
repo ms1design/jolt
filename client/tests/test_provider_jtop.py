@@ -291,6 +291,7 @@ class FakeJtop:
     def __init__(self, **sections: object) -> None:
         self._sections: dict[str, object] = dict(sections)
         self.start_calls = 0
+        self.ok_calls = 0
         self.start_error: Exception | None = None
         self.ok_error: Exception | None = None
         self.stopped = False
@@ -310,6 +311,7 @@ class FakeJtop:
         self.stopped = True
 
     def ok(self, _spin: bool = False) -> bool:
+        self.ok_calls += 1
         if self.ok_error is not None:
             raise self.ok_error
         return not self.stopped
@@ -764,14 +766,20 @@ async def test_disk_gib_values_kept_as_reported() -> None:
     assert disk["used"] == 12.7
 
 
-async def test_processes_rides_cpu_section_as_attribute() -> None:
+async def test_processes_rides_cpu_section_only_when_opted_in() -> None:
     provider, _ = make_provider(cpu=RECORDED_CPU, processes=RECORDED_PROCESSES)
     cpu = (await provider.snapshot(["cpu"]))["cpu"]
-    assert cpu["processes"] == RECORDED_PROCESSES  # attr-only, no per-process entities
+    assert "processes" not in cpu  # default wire snapshot omits the table
+
+    provider, _ = make_provider(cpu=RECORDED_CPU, processes=RECORDED_PROCESSES)
+    provider._include_processes = True
+    opted = (await provider.snapshot(["cpu"]))["cpu"]
+    assert opted["processes"] == RECORDED_PROCESSES
 
 
 async def test_processes_failure_does_not_kill_cpu_section() -> None:
     provider, _ = make_provider(cpu=RECORDED_CPU, processes=RuntimeError("proc table gone"))
+    provider._include_processes = True
     cpu = (await provider.snapshot(["cpu"]))["cpu"]
     assert "processes" not in cpu
     assert cpu["total"]["user"] == 8.0
@@ -815,6 +823,23 @@ async def test_snapshot_only_serves_requested_sections() -> None:
     provider, _ = make_provider(cpu=RECORDED_CPU, gpu=RECORDED_GPU)
     data = await provider.snapshot(["cpu", "nonexistent"])
     assert set(data) == {"cpu"}  # unknown section: not served (null, no error)
+
+
+async def test_snapshot_batches_liveness_and_reads_into_one_worker_pass() -> None:
+    """One ``ok()`` liveness check + one worker hop serves every requested
+    section (the old per-section registry loop called it once per section)."""
+    provider, client = make_provider(
+        cpu=RECORDED_CPU,
+        gpu=RECORDED_GPU,
+        memory=RECORDED_MEMORY,
+        power=RECORDED_POWER,
+        fan=RECORDED_FAN,
+        disk=RECORDED_DISK,
+    )
+    data = await provider.snapshot(["cpu", "gpu", "memory", "power", "fan", "disk"])
+    assert set(data) == {"cpu", "gpu", "memory", "power", "fan", "disk"}
+    assert client.ok_calls == 1
+    assert client.start_calls == 1
 
 
 # ------------------------------------------------- identity & family detect --
@@ -1197,6 +1222,12 @@ def test_default_registry_prefers_jtop_when_importable(
 ) -> None:
     _install_fake_jtop_module(monkeypatch)
     assert default_registry().providers == ("jtop",)
+
+
+def test_default_registry_threads_sampling_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_fake_jtop_module(monkeypatch)
+    provider = default_registry(interval=2.5).chain[0]
+    assert provider._interval == 2.5
 
 
 def test_default_registry_jtop_wins_over_spark(monkeypatch: pytest.MonkeyPatch) -> None:

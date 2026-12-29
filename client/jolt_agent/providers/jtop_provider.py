@@ -609,11 +609,15 @@ class JTopyProvider:
         *,
         interval: float = 1.0,
         devfreq_dir: str = DEVFREQ_DIR,
+        include_processes: bool = False,
     ) -> None:
         self._injected = client
         self._client = client
         self._interval = max(interval, JTOP_MIN_INTERVAL)
         self._devfreq_dir = devfreq_dir
+        # The process table is an opt-in extra: the integration never reads
+        # it, and deep-copying the whole table was per-frame dead weight.
+        self._include_processes = include_processes
         self._ready = False
         self._lock = asyncio.Lock()
         self._next_attempt = 0.0
@@ -798,33 +802,82 @@ class JTopyProvider:
     async def snapshot(self, sections: Sequence[str]) -> dict[str, Any]:
         """Serve the canonical sections this provider can fill.
 
-        Per-section isolation: the registry calls this one section at a time,
-        so a failing collector raises ``ProviderError`` for its section only
-        while the others stay intact. Reads run in a worker thread; the
-        liveness gate prevents serving frozen data after a connection loss.
+        A per-section collector failure raises ``ProviderError`` for its
+        section; the registry's batched path uses :meth:`snapshot_detailed`
+        to keep every other section intact.
         """
+        data, part_errors = await self.snapshot_detailed(sections)
+        if part_errors:
+            first = next(iter(part_errors.values()))
+            raise ProviderError(
+                str(first.get("message", "jtop section failed")),
+                code=str(first.get("code", "section_error")),
+                retryable=bool(first.get("retryable", True)),
+            )
+        return data
+
+    async def snapshot_detailed(
+        self, sections: Sequence[str]
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Read every requested section in ONE worker-thread hop.
+
+        The liveness gate and all section collectors run together inside a
+        single ``asyncio.to_thread`` call (no per-section thread dispatch /
+        repeated ``ok()`` probe). A dead connection raises ``provider_down``
+        for the whole provider; an individual failed collector comes back in
+        the errors map so the registry keeps every other section intact.
+        """
+        unique = list(dict.fromkeys(sections))
+        if not unique:
+            return {}, {}
         client = await self._ensure_started()
-        await self._check_alive(client)
+        status, detail, data, part_errors = await asyncio.to_thread(
+            self._read_sections_sync, client, unique
+        )
+        if status != "ok":
+            self._ready = False
+            self._last_error = (
+                f"jtop connection lost: {detail}" if status == "lost" else "jtop client stopped"
+            )
+            self._reset_client()
+            raise ProviderError(self._last_error, code="provider_down")
+        return data, part_errors
+
+    def _read_sections_sync(
+        self, client: JtopClient, sections: Sequence[str]
+    ) -> tuple[str, str | None, dict[str, Any], dict[str, Any]]:
+        """Worker-thread body: liveness check + batched section reads."""
+        try:
+            alive = client.ok(True)
+        except Exception as exc:
+            return "lost", str(exc), {}, {}
+        if not alive:
+            return "stopped", None, {}, {}
         data: dict[str, Any] = {}
+        part_errors: dict[str, Any] = {}
         for section in sections:
             if section not in _HANDLED_SECTIONS:
                 continue  # unknown section: not served (null without error)
             try:
-                data[section] = await asyncio.to_thread(self._read_section, client, section)
+                data[section] = self._read_section(client, section)
             except Exception as exc:
-                raise ProviderError(
+                part_errors[section] = ProviderError(
                     f"jtop section {section} failed: {exc}", code="section_error"
-                ) from exc
-        return data
+                ).as_problem()
+        return "ok", None, data, part_errors
 
     def _read_section(self, client: JtopClient, section: str) -> object:
         if section == "cpu":
             data = _collect_cpu(client.cpu)
-            try:
-                # attr-only process table: never fail cpu over it
-                data["processes"] = _json_safe(client.processes)
-            except Exception:
-                LOGGER.debug("process table unavailable; cpu section still served", exc_info=True)
+            if self._include_processes:
+                try:
+                    # opt-in attr-only process table: never fail cpu over it
+                    data["processes"] = _json_safe(client.processes)
+                except Exception:
+                    LOGGER.debug(
+                        "process table unavailable; cpu section still served",
+                        exc_info=True,
+                    )
             return data
         if section == "gpu":
             return _collect_gpu(client.gpu)
@@ -839,7 +892,9 @@ class JTopyProvider:
         if section == "health":
             # sysfs/hwmon/NVML probes — independent of the jtop client; an
             # absent hwmon class yields None (no entities, never hollow).
-            return collect()
+            # Cache for ~one sampling interval so repeated status frames /
+            # clients within a tick share one sysfs + NVML pass.
+            return collect(max_age=max(0.0, self._interval * 0.9))
         if section == "stats":
             return _collect_stats(client)
         if section == "fan":

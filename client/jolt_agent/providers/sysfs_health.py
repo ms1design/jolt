@@ -21,11 +21,26 @@ INA rails are discovered per-hwmon. Verified on AGX Orin (``oc3`` counter,
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
 SYSFS = "/sys"
 OC_HWMON_NAME = "soctherm_oc"
+
+# Short TTL cache of the last collect() payload (hwmon topology + values +
+# NVML codec block). The provider calls with max_age = 0.9 x its sampling
+# interval so one tick costs one sysfs/NVML pass, while direct callers get a
+# small default. The SYSFS root is part of the cache key so a monkeypatched
+# test tree never aliases production. clear_cache() is the explicit seam.
+_DEFAULT_CACHE_TTL = 0.75
+_CACHE: tuple[str, float, dict[str, Any] | None] | None = None
+
+
+def clear_cache() -> None:
+    """Drop the cached collect() payload (tests / device-tree swap seam)."""
+    global _CACHE
+    _CACHE = None
 
 
 def _read_int(path: str) -> int | None:
@@ -175,15 +190,7 @@ def _collect_codec() -> dict[str, Any] | None:
     return {str(block): {"pct": pct, "window_us": window} for block, (pct, window) in util.items()}
 
 
-def collect() -> dict[str, Any] | None:
-    """The ``health`` section payload — ``None`` when nothing applies.
-
-    A container without the hwmon classes, an unknown board, or an agent
-    without GPU libs all degrade to ``None``: the integration serves no
-    health entities rather than hollow ones. Production reads the live
-    ``/sys`` tree via the module-level :data:`SYSFS` constant (tests
-    monkeypatch ``SYSFS`` to a fake tree).
-    """
+def _collect_uncached() -> dict[str, Any] | None:
     payload: dict[str, Any] = {}
     if oc := _collect_oc():
         payload["oc"] = oc
@@ -197,3 +204,26 @@ def collect() -> dict[str, Any] | None:
     if codec := _collect_codec():
         payload["codec"] = codec
     return payload or None
+
+
+def collect(*, max_age: float | None = None) -> dict[str, Any] | None:
+    """The ``health`` section payload — ``None`` when nothing applies.
+
+    A container without the hwmon classes, an unknown board, or an agent
+    without GPU libs all degrade to ``None``: the integration serves no
+    health entities rather than hollow ones. Production reads the live
+    ``/sys`` tree via the module-level :data:`SYSFS` constant (tests
+    monkeypatch ``SYSFS`` to a fake tree). Results are cached for
+    ``max_age`` seconds (default :data:`_DEFAULT_CACHE_TTL`; ``<= 0``
+    bypasses the cache) keyed on the SYSFS root.
+    """
+    global _CACHE
+    ttl = _DEFAULT_CACHE_TTL if max_age is None else max_age
+    now = time.monotonic()
+    cached = _CACHE
+    if ttl > 0.0 and cached is not None and cached[0] == SYSFS and now - cached[1] < ttl:
+        return cached[2]
+    payload = _collect_uncached()
+    if ttl > 0.0:
+        _CACHE = (SYSFS, now, payload)
+    return payload

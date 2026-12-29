@@ -36,7 +36,7 @@ from jolt_agent.app import create_app
 from jolt_agent.config import AgentConfig
 from jolt_agent.identity import IdentityResolver
 from jolt_agent.providers import STUB_IDENTITY, ProviderRegistry, StubProvider
-from jolt_agent.providers.base import SECTIONS
+from jolt_agent.providers.base import DEFAULT_SECTIONS
 from jolt_agent.services.probe import ServicesProber
 from jolt_agent.upgrade import (
     KEY_UPGRADE,
@@ -162,6 +162,18 @@ class MutableIdentityProvider(StubProvider):
         return {"hardware": hardware}
 
 
+class CountingSnapshotProvider(StubProvider):
+    """Stub counting snapshot() rebuilds (shared-tick assembly assertions)."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.snapshot_calls = 0
+
+    async def snapshot(self, sections: list[str]) -> dict[str, Any]:  # type: ignore[override]
+        self.snapshot_calls += 1
+        return await super().snapshot(sections)
+
+
 class FlippingCapabilitiesProvider(StubProvider):
     """Stub whose capabilities differ between consecutive ``probe()`` runs."""
 
@@ -230,7 +242,7 @@ async def test_status_frames_carry_ids_and_full_payload(
         # The diagnostics block rides the SSE status frames too
         # (one assembly, one shape — HTTP and stream never drift).
         assert set(first.data) == {"meta", "sections", "errors", "diagnostics"}
-        assert set(first.data["sections"]) == set(SECTIONS)
+        assert set(first.data["sections"]) == set(DEFAULT_SECTIONS)
         assert first.data["errors"] == {}
 
 
@@ -589,6 +601,86 @@ async def test_new_stream_during_upgrade_get_retryable_503(
         assert resp.status == 503
         body = await resp.json()
         assert body["retryable"] is True
+
+
+async def test_concurrent_clients_share_one_tick_assembly(config: AgentConfig, token: str) -> None:
+    """Two streams opening in the same tick share ONE registry snapshot
+    rebuild (the old per-connection loop rebuilt the payload per client)."""
+    provider = CountingSnapshotProvider("stub-jtop")
+    registry = ProviderRegistry([provider])
+    app = make_app(config, token, registry=registry)
+    async with (
+        TestClient(TestServer(app)) as client,
+        open_stream(client, token) as first,
+        open_stream(client, token) as second,
+    ):
+        assert (await read_frame(first)).event == "hello"
+        assert (await read_frame(second)).event == "hello"
+        assert (await read_event(first, "status")).event == "status"
+        assert (await read_event(second, "status")).event == "status"
+    assert provider.snapshot_calls == 1
+
+
+async def test_gzip_stream_negotiation_decompresses_transparently(
+    config: AgentConfig, token: str, registry: ProviderRegistry
+) -> None:
+    """A client advertising gzip gets Content-Encoding: gzip bytes that
+    auto-decompress to the same SSE frames; identity gets plain bytes."""
+    app = make_app(config, token, registry=registry)
+    async with TestClient(TestServer(app)) as client:
+        async with open_stream(client, token, headers={"Accept-Encoding": "gzip"}) as gz:
+            assert gz.headers.get("Content-Encoding") == "gzip"
+            assert (await read_frame(gz)).event == "hello"
+            assert (await read_event(gz, "status")).event == "status"
+        async with open_stream(client, token, headers={"Accept-Encoding": "identity"}) as plain:
+            assert plain.headers.get("Content-Encoding") is None
+            assert (await read_frame(plain)).event == "hello"
+            assert (await read_event(plain, "status")).event == "status"
+
+
+def test_delta_envelope_diff_nodes_roundtrip_shape() -> None:
+    """Opt-in delta nodes: unchanged subtrees dropped, changed leaves replaced,
+    removed keys explicit; the first frame is always the full payload."""
+    old = {"meta": {"uptime": 1.0, "agent": "0.1.7"}, "sections": {"cpu": {"a": 1}}}
+    new = {"meta": {"uptime": 2.0, "agent": "0.1.7"}, "sections": {"cpu": {"a": 1}}}
+    assert events._delta_envelope(None, old) is old
+    node = events._diff_node(old, new)
+    assert node == {
+        "t": "d",
+        "s": {
+            "meta": {
+                "t": "d",
+                "s": {"uptime": {"t": "v", "v": 2.0}},
+                "r": [],
+            }
+        },
+        "r": [],
+    }
+    assert events._diff_node(new, new) is None
+    assert events._diff_node({"a": 1}, {"b": 2}) == {
+        "t": "d",
+        "s": {"b": {"t": "v", "v": 2}},
+        "r": ["a"],
+    }
+
+
+async def test_delta_stream_sends_full_first_then_delta_frames(
+    state_dir: Path, token: str, registry: ProviderRegistry
+) -> None:
+    config = AgentConfig(state_dir=state_dir, interval=0.5)
+    app = make_app(config, token, registry=registry)
+    async with (
+        TestClient(TestServer(app)) as client,
+        open_stream(client, token, query="interval=0.5&delta=1") as response,
+    ):
+        assert (await read_frame(response)).event == "hello"
+        first = await read_event(response, "status")
+        second = await read_event(response, "status")
+    assert "sections" in first.data  # full payload on the first frame
+    assert "__delta__" in second.data
+    node = second.data["__delta__"]
+    assert node["t"] == "d"
+    assert "s" in node and "r" in node
 
 
 async def test_stream_sections_query_narrows_status_frames(

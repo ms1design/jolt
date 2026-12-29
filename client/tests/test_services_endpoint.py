@@ -413,3 +413,15 @@ async def test_services_options_survive_app_restart(
         assert [target.port for target in prober2.extra_targets] == [6001]
     finally:
         await prober2.stop()
+
+
+async def test_services_payload_json_cache_invalidates_on_scan() -> None:
+    """GET /services serves cached serialized bytes; a scan invalidates."""
+    prober = ServicesProber(targets=())
+    try:
+        first = prober.payload_json()
+        assert prober.payload_json() is first  # same bytes object on cache hit
+        await prober.scan_once()
+        assert prober.payload_json() is not first
+    finally:
+        await prober.stop()

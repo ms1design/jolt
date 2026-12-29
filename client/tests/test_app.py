@@ -28,7 +28,7 @@ from jolt_agent.config import AgentConfig, clamp_interval
 from jolt_agent.device_id import ResolvedDeviceId
 from jolt_agent.identity import IdentityResolver
 from jolt_agent.providers import ProviderRegistry, StubProvider
-from jolt_agent.providers.base import SECTIONS
+from jolt_agent.providers.base import DEFAULT_SECTIONS
 
 
 async def test_ping_payload(client: AppClient, auth_headers: dict[str, str]) -> None:
@@ -68,7 +68,7 @@ async def test_status_payload_shape(
     assert meta["agent"] == __version__
     assert meta["device_id"]
     assert meta["capabilities"]["providers"]
-    assert set(body["sections"]) == set(SECTIONS)
+    assert set(body["sections"]) == set(DEFAULT_SECTIONS)
     assert body["errors"] == {}
     assert all(value is not None for value in body["sections"].values())
     diagnostics = body["diagnostics"]

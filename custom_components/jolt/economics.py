@@ -707,7 +707,7 @@ class TokenEconomics:
 
     def note_services(
         self, servers: Sequence[tuple[ServerKey, Mapping[str, Any] | None]], now: float
-    ) -> None:
+    ) -> bool:
         """One metrics-feed tick: per-server rates + savings integration.
 
         ``servers`` pairs each (kind, port) with its record's ``metrics``
@@ -756,10 +756,22 @@ class TokenEconomics:
         # Live-world token flow over the current sampled_at span (display
         # pairing only — never the cumulative accounting accumulators).
         live_tokens_delta = 0.0
+        # True when this tick actually consumed a NEW scrape (or dropped a
+        # vanished server's state): the caller uses it to skip the fast-feed
+        # listener nudge on duplicate-stamp ticks that changed nothing.
+        consumed = False
         for sample in samples:
             key = sample.key
             if sample.proxy:
                 # pure metadata — never rates, never deltas.
+                if (
+                    key in self._rates
+                    or key in self._totals
+                    or key in self._prev
+                    or key in self._live.rates
+                    or key in self._live.prev
+                ):
+                    consumed = True
                 self._rates.pop(key, None)
                 self._totals.pop(key, None)
                 self._prev.pop(key, None)
@@ -770,6 +782,14 @@ class TokenEconomics:
                 # permanently metric-less engines stay out of the denominator.
                 if key in self._metric_capable:
                     metric_engines += 1
+                if (
+                    key in self._rates
+                    or key in self._totals
+                    or key in self._prev
+                    or key in self._live.rates
+                    or key in self._live.prev
+                ):
+                    consumed = True
                 self._rates.pop(key, None)
                 self._totals.pop(key, None)
                 self._prev.pop(key, None)
@@ -799,6 +819,7 @@ class TokenEconomics:
                     live_block_missing = True
             else:
                 self._live_capable.add(key)
+            consumed = True  # a fresh scrape landed for this engine
             live_tokens_delta += self._observe_live_sample(sample)
             assert sample.prompt is not None and sample.completion is not None
             sample_deltas = self._sample_deltas(sample, previous)
@@ -847,10 +868,17 @@ class TokenEconomics:
                     self._rates.pop(key, None)  # first sample / basis switch / reset
         for key in set(self._rates) | set(self._prev) | set(self._totals):
             if key not in seen:
+                consumed = True
                 self._rates.pop(key, None)
                 self._totals.pop(key, None)
                 self._prev.pop(key, None)
+        if set(self._live.rates) - seen or set(self._live.prev) - seen:
+            consumed = True
         self._live.prune(seen)
+        if not self._metric_capable <= seen:
+            consumed = True
+        if not self._live_capable <= seen:
+            consumed = True
         self._metric_capable.intersection_update(seen)
         self._live_capable.intersection_update(seen)
         # Engines-only rollup — every counted rate IS an engine (the proxy
@@ -900,6 +928,7 @@ class TokenEconomics:
         # so Σ savings == cloud$−energy$ over the same tokens.
         self._pair_window(tokens_delta, completion_delta, model_deltas)
         self._live.update_window(live_tokens_delta, self._spend_total, configured)
+        return consumed
 
     def _observe_live_sample(self, sample: _ServerSample) -> float:
         """Feed one normalised sample's live block (display-only path)."""

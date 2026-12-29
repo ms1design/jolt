@@ -236,24 +236,35 @@ def create_transport(
     it); the default and ``mode: sse`` -> ``SSETransport`` (push stream,
     interval from ``resolve_interval``). Both carry the ``?sections=``
     narrowing from ``CONF_TELEMETRY_SECTIONS`` (absent/empty option => the
-    agent's full canonical set). ``options_refresh`` runs on SSE
+    narrowed default set, all canonical sections except ``engines``).
+    ``options_refresh`` runs on SSE
     ``hello``/``notice`` so stored services options are re-pushed after a
     restart/reconnect. Imports stay lazy to keep the transport modules
     acyclic.
 
     """
-    from .const import CONF_MODE, CONF_TELEMETRY_SECTIONS, DEFAULT_MODE, MODE_POLL
+    from .const import (
+        CONF_MODE,
+        CONF_TELEMETRY_SECTIONS,
+        DEFAULT_MODE,
+        DEFAULT_TELEMETRY_SECTIONS,
+        MODE_POLL,
+    )
     from .coordinator import resolve_interval
     from .transport_poll import PollTransport
     from .transport_sse import SSETransport
 
     raw = entry.options.get(CONF_TELEMETRY_SECTIONS)
-    sections = ",".join(
+    selected = [
         name.strip() for name in (raw or ()) if isinstance(name, str) and name.strip()
-    )
+    ]
+    # The wire default is the narrowed set (all canonical sections except
+    # ``engines``): an absent/empty option no longer asks the agent for the
+    # full canonical set, so idle streaming skips the unused engines block.
+    sections = ",".join(selected or DEFAULT_TELEMETRY_SECTIONS)
 
     if entry.options.get(CONF_MODE, DEFAULT_MODE) == MODE_POLL:
-        return PollTransport(api=api, reauth=reauth, sections=sections or None)
+        return PollTransport(api=api, reauth=reauth, sections=sections)
     return SSETransport(
         api=api,
         reauth=reauth,
@@ -264,5 +275,5 @@ def create_transport(
         stream_interval=resolve_interval(entry.options),
         identity_refresh=identity_refresh,
         options_refresh=options_refresh,
-        sections=sections or None,
+        sections=sections,
     )

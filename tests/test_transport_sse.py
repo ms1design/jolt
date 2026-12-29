@@ -28,6 +28,7 @@ from custom_components.jolt.const import (
     CONF_MODE,
     CONF_STREAM_INTERVAL,
     CONF_TELEMETRY_SECTIONS,
+    DEFAULT_TELEMETRY_SECTIONS,
     DOMAIN,
     MODE_POLL,
     MODE_SSE,
@@ -44,6 +45,13 @@ from custom_components.jolt.transport_sse import SSETransport
 from tests.helpers import DEVICE_ID, ENTRY_DATA, TOKEN, valid_status_payload
 
 _LOGGER_NAME = "custom_components.jolt.transport_sse"
+
+
+def delta_status_frame(patch: dict[str, Any], *, event_id: int | None = None) -> bytes:
+    """One ``event: status`` frame carrying an opt-in delta node."""
+    prefix = f"id: {event_id}\n" if event_id is not None else ""
+    body = json.dumps({"__delta__": patch})
+    return f"{prefix}event: status\ndata: {body}\n\n".encode()
 
 
 def status_frame(seq: float, *, event_id: int | None = None) -> bytes:
@@ -699,12 +707,16 @@ def test_resolve_interval_mode_aware(options: dict[str, Any], expected: float) -
     assert resolve_interval(options) == expected
 
 
+_DEFAULT_SECTIONS_QUERY = ",".join(DEFAULT_TELEMETRY_SECTIONS)
+
+
 @pytest.mark.parametrize(
     ("options", "expected_section"),
     [
         ({CONF_TELEMETRY_SECTIONS: ["cpu", "health"]}, "cpu,health"),
-        ({}, None),  # absent option -> no param -> agent's full set
-        ({CONF_TELEMETRY_SECTIONS: []}, None),
+        # absent option -> narrowed wire default (all canonical except engines)
+        ({}, _DEFAULT_SECTIONS_QUERY),
+        ({CONF_TELEMETRY_SECTIONS: []}, _DEFAULT_SECTIONS_QUERY),
         ({CONF_MODE: MODE_POLL, CONF_TELEMETRY_SECTIONS: ["gpu"]}, "gpu"),
     ],
 )
@@ -806,3 +818,47 @@ async def test_listener_exception_falls_back_to_poll_after_repeated_failures(
     assert not transport._retry_task.done()
     snapshot = await transport.update_snapshot()
     assert isinstance(snapshot, AgentSnapshot)
+
+
+async def test_delta_status_frames_merge_onto_last_full_payload(
+    agent_server: FakeAgentServer,
+    make_sse: Callable[..., SSETransport],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Opt-in delta frames merge onto the last full snapshot before parsing."""
+    monkeypatch.setattr(transport_sse, "_RECONNECT_BASE_SECONDS", 0.05)
+    patch = {
+        "t": "d",
+        "s": {
+            "meta": {"t": "d", "s": {"uptime": {"t": "v", "v": 99.0}}},
+            "sections": {
+                "t": "d",
+                "s": {
+                    "cpu": {
+                        "t": "d",
+                        "s": {
+                            "total": {
+                                "t": "d",
+                                "s": {"user": {"t": "v", "v": 37.5}},
+                            }
+                        },
+                    }
+                },
+            },
+        },
+    }
+    agent_server.frames = [
+        HELLO_FRAME,
+        status_frame(1.0, event_id=1),
+        delta_status_frame(patch, event_id=2),
+    ]
+    coordinator = MagicMock()
+    transport = make_sse(stream_interval=0.5, coordinator=coordinator)
+    await transport.start()
+    try:
+        await wait_for(lambda: coordinator.async_set_updated_data.call_count >= 2, 5.0)
+        snapshot = coordinator.async_set_updated_data.call_args_list[-1].args[0]
+        assert snapshot.uptime == 99.0
+        assert snapshot.sections["cpu"] == {"total": {"user": 37.5}}
+    finally:
+        await transport.stop()

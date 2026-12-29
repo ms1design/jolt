@@ -24,6 +24,11 @@ class JetsonSensor(JetsonEntity, SensorEntity):
     # recent values (``history`` extra attr) that feeds the card sparkline —
     # entities-only rule: no recorder dependency, resets on restart.
     history_len: int | None = None
+    # The ring is display-only ephemera: keep it out of the recorder's
+    # stored attribute blob (state writes still dedupe on the full attr dict
+    # — the ring append dedupes unchanged values below so a quiet tick does
+    # not mint a new state row at all).
+    _unrecorded_attributes = frozenset({"history"})
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Init the history ring when the subclass opts in."""
@@ -43,7 +48,13 @@ class JetsonSensor(JetsonEntity, SensorEntity):
         if self.history_len:
             value = self.native_value
             if isinstance(value, int | float) and not isinstance(value, bool):
-                self._history.append(float(value))
+                number = float(value)
+                # Consecutive duplicate readings add no sparkline point and
+                # would otherwise mutate the attribute list on every fan-out,
+                # defeating HA's state/attribute dedupe and persisting a fresh
+                # recorder row for an unchanged value.
+                if not self._history or self._history[-1] != number:
+                    self._history.append(number)
         super()._handle_coordinator_update()
 
     @property

@@ -2192,3 +2192,39 @@ async def test_fan_profile_change_removes_status_via_sudo_before_restart(
     start = [SYSTEMCTL_BIN, "start", "nvfancontrol"]
     assert rm in commands and start in commands
     assert commands.index(rm) < commands.index(start)
+
+
+async def test_gpu_clock_mhz_serves_from_memory_mirror(
+    state_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Status frames hit the in-memory ceiling mirror; the state file is only
+    re-read when its stat token changes (external edit/delete)."""
+    devfreq = build_gpu_devfreq_tree(tmp_path, {"170000000.gpu": [306, 918, 1020, 1122, 1300]})
+    executor = FakeExecutor()
+    service = await build_service(state_dir, ORIN_GPU_CLOCK_CAPS, executor, devfreq_dir=devfreq)
+    await service.execute("gpu_clock", {"mhz": 1100})
+
+    calls = 0
+    original = service._read_state
+
+    async def counting(path: Path) -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        return await original(path)
+
+    monkeypatch.setattr(service, "_read_state", counting)
+    assert await service.gpu_clock_mhz() == 1020
+    assert await service.gpu_clock_mhz() == 1020
+    assert calls == 0  # execute() refreshed the mirror; token matches
+
+    state_path = state_dir / "gpu_clock.json"
+    payload = json.loads(state_path.read_text(encoding="utf-8"))
+    payload["mhz"] = 918
+    payload["applied_mhz"] = 918
+    state_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")  # new size token
+    assert await service.gpu_clock_mhz() == 918
+    assert calls == 1
+
+    state_path.unlink()
+    assert await service.gpu_clock_mhz() is None
+    assert calls == 2

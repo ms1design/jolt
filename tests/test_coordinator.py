@@ -149,6 +149,49 @@ async def test_entry_stays_loaded_when_agent_unreachable_and_recovers(
     assert isinstance(coordinator.data, AgentSnapshot)
 
 
+async def test_identical_snapshot_refresh_skips_entity_listener_fanout(
+    hass: HomeAssistant,
+) -> None:
+    """``always_update=False``: a timer refresh re-serving an equal snapshot
+    must not notify entity listeners, while a real change still does; the
+    accepted-sample hook still fires for time-integration observers."""
+    entry = _make_entry(hass)
+    transport = StubTransport(_snapshot())
+    coordinator = JetsonCoordinator(hass, entry, transport, interval=2.0)
+
+    notifications: list[bool] = []
+    samples: list[int] = []
+    unsub = coordinator.async_add_listener(lambda: notifications.append(True))
+    unsub_samples = coordinator.async_add_sample_listener(
+        lambda: samples.append(coordinator.accepted_seq)
+    )
+    try:
+        await coordinator.async_refresh()
+        assert notifications  # first success flipped availability
+        before = len(notifications)
+        assert samples == [1]
+
+        await coordinator.async_refresh()  # equal snapshot -> no fan-out
+        assert len(notifications) == before
+        assert samples == [1, 2]  # sample observer still sees the tick
+        assert coordinator.accepted_seq == 2
+
+        transport.snapshot = AgentSnapshot(
+            agent="0.1.0",
+            device_id=DEVICE_ID,
+            uptime=3601.5,
+            interval=1.0,
+            capabilities={"providers": ["jtop"]},
+            sections={"cpu": {"total": {"user": 25.0}}},
+            errors={},
+        )
+        await coordinator.async_refresh()  # changed snapshot -> notify
+        assert len(notifications) == before + 1
+    finally:
+        unsub()
+        unsub_samples()
+
+
 async def test_availability_flips_after_three_intervals_and_recovers(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:

@@ -2222,6 +2222,23 @@ async def test_entity_live_payload_malformed_scalars_do_not_raise(
     assert recovered is not None and _float(recovered) == pytest.approx(50.0)
 
 
+def test_feed_snapshot_skips_notify_on_duplicate_stamp() -> None:
+    """A duplicate-stamp feed tick changed no engine state: the BOTH-
+    coordinator nudge must not fire (the old unconditional notify caused a
+    full entity fan-out every metrics-feed interval even with no new scrape)."""
+    economics = TokenEconomics()
+    stamp = _stamp_at(1000)
+    payload = services_payload(
+        vllm_record(1000.0, 400.0, sampled_at=stamp), litellm_record()
+    )
+    notifies: list[bool] = []
+
+    _feed_snapshot(payload, economics, lambda: notifies.append(True))
+    assert notifies == [True]
+    _feed_snapshot(payload, economics, lambda: notifies.append(True))
+    assert notifies == [True]  # duplicate stamp: nothing consumed, no nudge
+
+
 async def test_setup_with_corrupted_huge_int_options_does_not_crash(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:

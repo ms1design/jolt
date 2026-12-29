@@ -118,3 +118,26 @@ def test_collect_trip_zones_drops_offline_sentinels(
     zones = payload["trip_zones"]
     assert [zone["zone"] for zone in zones] == ["CPU-therm"]
     assert zones[0]["temp_c"] == 95.0
+
+
+def test_collect_caches_until_clear_seam(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Repeated frames within the TTL reuse one sysfs pass; clear_cache()
+    (and a SYSFS root change) forces a fresh read."""
+    _seed_tree(tmp_path)
+    monkeypatch.setattr(sysfs_health, "SYSFS", str(tmp_path / "sys"))
+    monkeypatch.setattr(sysfs_health, "_collect_codec", lambda: None)
+    sysfs_health.clear_cache()
+
+    first = sysfs_health.collect(max_age=5.0)
+    assert first is not None
+    pwm = tmp_path / "sys" / "class" / "hwmon" / "hwmon1" / "pwm1"
+    pwm.write_text("200\n")
+
+    cached = sysfs_health.collect(max_age=5.0)
+    assert cached is first  # same cached payload object
+    assert cached["fans"][0]["duty_pct"] == first["fans"][0]["duty_pct"]
+
+    sysfs_health.clear_cache()
+    fresh = sysfs_health.collect(max_age=5.0)
+    assert fresh is not None and fresh is not first
+    assert fresh["fans"][0]["duty_pct"] != first["fans"][0]["duty_pct"]

@@ -840,6 +840,44 @@ def test_history_ring_uses_the_single_write_path() -> None:
     assert sensor.extra_state_attributes == {"history": [12.5]}
 
 
+def test_history_ring_dedupes_unchanged_values_and_is_unrecorded() -> None:
+    """Unchanged readings must not mutate the ``history`` attribute list (the
+    recorder resolves every changed attr dict to a new state row); a changed
+    reading appends one point. The ring is also excluded from the recorder's
+    stored attribute blob."""
+
+    class _FakeCoordinator:
+        def __init__(self, snapshot: Any) -> None:
+            self.data = snapshot
+            self.available = True
+
+    snapshot = parse_status_payload(valid_status_payload())  # cpu user 12.5
+    coordinator = _FakeCoordinator(snapshot)
+    sensor = CpuUtilizationSensor(
+        coordinator,  # type: ignore[arg-type]
+        device_id=DEVICE_ID,
+        identity={},
+        suffix="cpu_utilization",
+    )
+    sensor.async_write_ha_state = lambda: None  # type: ignore[method-assign]
+    assert CpuUtilizationSensor._unrecorded_attributes == frozenset({"history"})
+
+    sensor._handle_coordinator_update()
+    first_attrs = dict(sensor.extra_state_attributes or {})
+    assert first_attrs == {"history": [12.5]}
+
+    # Identical snapshot/value: ring and attribute dict stay byte-identical.
+    sensor._handle_coordinator_update()
+    assert dict(sensor.extra_state_attributes or {}) == first_attrs
+    assert dict(sensor.extra_state_attributes or {})["history"] == [12.5]
+
+    sections = dict(snapshot.sections)
+    sections["cpu"] = {"total": {"user": 37.5}}
+    coordinator.data = replace(snapshot, sections=sections)
+    sensor._handle_coordinator_update()
+    assert dict(sensor.extra_state_attributes or {})["history"] == [12.5, 37.5]
+
+
 async def test_entity_count_guard_default_enabled_budget(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:

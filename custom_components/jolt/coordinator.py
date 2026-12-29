@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from time import monotonic
 from typing import Any, Final
@@ -108,11 +108,26 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
             name=DOMAIN,
             update_interval=timedelta(seconds=interval),
             update_method=transport.update_snapshot,
+            # Identical consecutive snapshots must not re-fan-out every
+            # listener (the SSE timer refresh and poll cycles re-serve the
+            # previous sample between real changes): HA only notifies when
+            # the data actually compared unequal (or availability flipped,
+            # which our refresh-finished hook nudges itself).
+            always_update=False,
         )
         self.transport = transport
         self._availability_after = AVAILABILITY_MULTIPLIER * interval
         self._available = False
         self._last_snapshot_monotonic: float | None = None
+        # Monotonic sequence for accepted samples: lets observers dedupe the
+        # two call paths (listener + sample hook) for one refresh without
+        # collapsing distinct refreshes that share a frozen timestamp.
+        self._accepted_seq = 0
+        # Sample observers run on every accepted success (including an
+        # identical-snapshot refresh, where ``always_update=False`` suppresses
+        # entity listener notifications — time-integration consumers like
+        # economics still need the elapsed sample tick).
+        self._sample_listeners: list[Callable[[], None]] = []
         # The SSE transport pushes into its coordinator : bind the push
         # target now that the coordinator exists. The poll transport has no
         # such hook (duck-typed: keeps the coordinator import-cycle free).
@@ -137,6 +152,33 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
         """Monotonic timestamp of the last successfully accepted snapshot."""
         return self._last_snapshot_monotonic
 
+    @property
+    def accepted_seq(self) -> int:
+        """Sequence number of accepted snapshots (one per success/push)."""
+        return self._accepted_seq
+
+    @callback
+    def async_add_sample_listener(
+        self, listener: Callable[[], None]
+    ) -> Callable[[], None]:
+        """Register a callback fired on every accepted sample (even unchanged)."""
+        self._sample_listeners.append(listener)
+
+        @callback
+        def _remove() -> None:
+            if listener in self._sample_listeners:
+                self._sample_listeners.remove(listener)
+
+        return _remove
+
+    @callback
+    def _async_notify_sample_listeners(self) -> None:
+        for listener in list(self._sample_listeners):
+            try:
+                listener()
+            except Exception:  # noqa: BLE001 — one bad observer never kills refresh
+                _LOGGER.exception("sample listener failed")
+
     @callback
     def async_set_updated_data(self, data: AgentSnapshot) -> None:
         """Stamp the success time on push updates too (SSE path).
@@ -157,8 +199,10 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
         self._last_snapshot_monotonic = (
             snap_monotonic if snap_monotonic is not None else monotonic()
         )
+        self._accepted_seq += 1
         super().async_set_updated_data(data)
         self._async_note_availability(notify=False)
+        self._async_notify_sample_listeners()
 
     @property
     def available(self) -> bool:
@@ -195,7 +239,10 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
             self._last_snapshot_monotonic = (
                 snap_monotonic if snap_monotonic is not None else monotonic()
             )
+            self._accepted_seq += 1
         self._async_note_availability(notify=True)
+        if self.last_update_success:
+            self._async_notify_sample_listeners()
 
     @callback
     def _async_note_availability(self, *, notify: bool) -> None:

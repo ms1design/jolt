@@ -225,20 +225,33 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # idempotent but chatty per tick).
     issue_state: dict[str, bool] = {}
 
+    last_tick_key: dict[str, tuple[bool, int]] = {}
+
     @callback
     def _telemetry_tick() -> None:
         data = coordinator.data
-        if data is None or not coordinator.available:
+        available = data is not None and coordinator.available
+        # One accepted sample reaches this function from both the listener
+        # (snapshot/availability change) and the accepted-sample hook
+        # (identical-snapshot refresh): dedupe on the accepted-sample
+        # sequence (NOT the timestamp — frozen/identical timestamps still
+        # represent distinct refreshes that may carry a new panel price).
+        key = (available, coordinator.accepted_seq)
+        if last_tick_key.get("key") == key:
+            return
+        last_tick_key["key"] = key
+        stamp = coordinator.last_snapshot_monotonic if available else None
+        if not available or stamp is None:
             economics.reset_telemetry_baseline()
         else:
-            stamp = coordinator.last_snapshot_monotonic
-            if stamp is None:
-                economics.reset_telemetry_baseline()
-            else:
-                economics.note_telemetry(data.sections, stamp)
-        _sync_economics(hass, entry, economics, issue_state)
+            economics.note_telemetry(data.sections, stamp)
+        if _sync_economics(hass, entry, economics, issue_state):
+            # A price/currency/toggle change re-renders the economics
+            # entities even when the snapshot itself compared equal.
+            coordinator.async_update_listeners()
 
     entry.async_on_unload(coordinator.async_add_listener(_telemetry_tick))
+    entry.async_on_unload(coordinator.async_add_sample_listener(_telemetry_tick))
 
     # Options changes (poll interval for now) reload the entry.
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
@@ -856,8 +869,8 @@ def _sync_economics(
     entry: ConfigEntry,
     economics: TokenEconomics,
     issue_state: dict[str, bool],
-) -> None:
-    """One telemetry tick's pricing sync.
+) -> bool:
+    """One telemetry tick's pricing sync; returns True when config changed.
 
     Resolves the Energy-panel price row for THIS device (cheap sync reads:
     prefs are cached on the manager, states are sync lookups) and binds
@@ -871,11 +884,25 @@ def _sync_economics(
     cost_tracking = bool(
         entry.options.get(CONF_COST_TRACKING_ENABLED, DEFAULT_COST_TRACKING_ENABLED)
     )
+    resolved_price = price.price_per_kwh if price is not None else None
+    resolved_source = price.source if price is not None else None
+    before = (
+        economics.price_per_kwh,
+        economics.price_source,
+        economics.cost_tracking,
+        economics.currency,
+    )
     economics.configure(
-        price_per_kwh=price.price_per_kwh if price is not None else None,
-        price_source=price.source if price is not None else None,
+        price_per_kwh=resolved_price,
+        price_source=resolved_source,
         cost_tracking=cost_tracking,
         currency=currency,
+    )
+    after = (
+        economics.price_per_kwh,
+        economics.price_source,
+        economics.cost_tracking,
+        economics.currency,
     )
     issue_id = f"{ISSUE_ENERGY_PRICE}_{runtime.device_id}"
     _manage_price_issue(
@@ -885,6 +912,7 @@ def _sync_economics(
         resolved=price is not None,
         state=issue_state,
     )
+    return before != after
 
 
 def _manage_price_issue(
@@ -1153,11 +1181,14 @@ def _feed_snapshot(
 ) -> None:
     """One feed iteration's parse+feed part (raises ``AgentPayloadError``)."""
     snapshot = parse_services_payload(payload)
-    economics.note_services(
+    consumed = economics.note_services(
         [(server.key, server.metrics) for server in snapshot.servers],
         monotonic(),
     )
-    notify()
+    # Duplicate-stamp ticks changed nothing in the engine: skip the listener
+    # fan-out so entities do not re-render/re-append rings for a stale sample.
+    if consumed:
+        notify()
 
 
 async def _metrics_feed(

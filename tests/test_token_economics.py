@@ -4214,3 +4214,21 @@ def test_litellm_number_and_per_million_guards() -> None:
     assert only.usd_per_mtok_out is None
     assert only.usd_per_mtok_cache is None
     assert only.usd_per_mtok_cache_creation is None
+
+
+def test_note_services_reports_whether_a_new_sample_was_consumed() -> None:
+    """The feed's listener gate keys on this boolean: an identical stamp
+    changed nothing and must report False; a fresh stamp reports True."""
+    economics = TokenEconomics()
+    key = ("vllm", 6001)
+    first = metrics(100.0, 50.0, sampled_at=stamp(1000.0))
+    duplicate = metrics(999.0, 999.0, sampled_at=stamp(1000.0))  # same stamp
+    fresh = metrics(110.0, 55.0, sampled_at=stamp(1002.0))
+
+    assert economics.note_services([(key, first)], 1.0) is True
+    assert economics.note_services([(key, duplicate)], 2.0) is False
+    assert economics.note_services([(key, fresh)], 3.0) is True
+    # A vanished server is a real state change (True); an empty fresh engine
+    # consumes nothing.
+    assert economics.note_services([], 4.0) is True
+    assert TokenEconomics().note_services([], 4.0) is False

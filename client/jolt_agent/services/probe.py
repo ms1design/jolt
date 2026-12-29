@@ -972,6 +972,9 @@ class ServicesProber:
         if self._options_path is not None:
             self._load_persisted_options()
         self._payload: dict[str, Any] = _empty_payload(self.interval, self.metrics_interval)
+        # Serialized payload cache: the HA metrics feed GETs this route every
+        # ~2 s; json.dumps the unchanged cached dict only after a mutation.
+        self._payload_json: bytes | None = None
 
     # -- registration API (options) ----------------------------------------
 
@@ -1283,11 +1286,20 @@ class ServicesProber:
                 "metrics_interval": self.metrics_interval,
             },
         }
+        self._payload_json = None
         return self._payload
 
     def snapshot(self) -> dict[str, Any]:
         """The cached payload — the last completed scan (never re-scans)."""
         return self._payload
+
+    def payload_json(self) -> bytes:
+        """Cached compact JSON bytes of :meth:`snapshot` (rebuilt on mutation)."""
+        if self._payload_json is None:
+            self._payload_json = json.dumps(
+                self._payload, separators=(",", ":"), ensure_ascii=False
+            ).encode("utf-8")
+        return self._payload_json
 
     async def _fingerprint_kinds(
         self, ctx: _ProbeContext, kinds: Sequence[str]
@@ -1507,6 +1519,7 @@ class ServicesProber:
             return  # the server vanished while the scrape was in flight
         self._metrics_blocks[key] = metrics
         record["metrics"] = metrics
+        self._payload_json = None
 
     def _current_record(self, key: tuple[str, int]) -> dict[str, Any] | None:
         servers = self._payload.get("servers")
@@ -1620,10 +1633,15 @@ KEY_SERVICES = web.AppKey("jolt_services", ServicesProber)
 
 
 async def handle_services(request: web.Request) -> web.Response:
-    """Serve the cached services snapshot (payload)."""
+    """Serve the cached services snapshot (pre-serialized bytes)."""
     prober: ServicesProber | None = request.app.get(KEY_SERVICES)
-    payload = prober.snapshot() if prober is not None else _empty_payload(DEFAULT_SCAN_INTERVAL)
-    return web.json_response(payload)
+    if prober is not None:
+        body = prober.payload_json()
+    else:
+        body = json.dumps(_empty_payload(DEFAULT_SCAN_INTERVAL), separators=(",", ":")).encode(
+            "utf-8"
+        )
+    return web.Response(body=body, content_type="application/json")
 
 
 async def handle_services_options(request: web.Request) -> web.Response:

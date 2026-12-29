@@ -8,9 +8,10 @@ the shape mapping is unit-testable without HA.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from functools import wraps
+from typing import Any, ParamSpec, TypeVar, cast
 
 from .transport import AgentSnapshot
 
@@ -20,6 +21,37 @@ _KHZ_TO_MHZ = 1000.0
 _KB_TO_MIB = 1024.0
 _MIB_TO_GIB = 1024.0
 _GIB = 1024.0**3
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+# Single-entry-per-helper memo keyed on the section mapping's identity.
+# One parsed snapshot reuses the very same section dicts across every
+# entity property access in a tick; keying on object identity collapses the
+# O(entities × records) re-extraction to one build per section per tick.
+# The cached mapping reference is held so a recycled ``id`` can never alias.
+_EXTRACT_CACHE: dict[str, tuple[Mapping[str, Any], Any]] = {}
+
+
+def _memoized(
+    func: Callable[[Mapping[str, Any]], _R],
+) -> Callable[[Mapping[str, Any]], _R]:
+    """Identity-memoize a pure one-mapping extraction helper."""
+
+    @wraps(func)
+    def wrapper(mapping: Mapping[str, Any]) -> _R:
+        hit = _EXTRACT_CACHE.get(func.__name__)
+        if hit is not None and hit[0] is mapping:
+            return cast("_R", hit[1])
+        value = func(mapping)
+        _EXTRACT_CACHE[func.__name__] = (mapping, value)
+        return value
+
+    return wrapper
+
+
+def clear_extract_cache() -> None:
+    """Drop every memoized extraction (tests / snapshot reset seam)."""
+    _EXTRACT_CACHE.clear()
 
 
 def _number(value: Any) -> float | None:
@@ -56,6 +88,7 @@ def _cpu_total(cpu: Mapping[str, Any]) -> Mapping[str, Any]:
     return _mapping(cpu.get("total"))
 
 
+@_memoized
 def _cpu_cores(cpu: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     """Per-core utilization keyed by core index.
 
@@ -72,6 +105,7 @@ def _cpu_cores(cpu: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     }
 
 
+@_memoized
 def _core_frequencies(cpu: Mapping[str, Any]) -> dict[str, float]:
     """Current per-core frequency (kHz) — attribute data of the governor."""
     frequencies: dict[str, float] = {}
@@ -92,6 +126,7 @@ def _mib_to_gib(mib: float | None) -> float | None:
     return None if mib is None else mib / _MIB_TO_GIB
 
 
+@_memoized
 def _gpu_record(gpu: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """Normalized GPU record: ``load`` % + frequencies in MHz (cur/min/max).
 
@@ -148,6 +183,7 @@ def _emc_record(record: Any) -> dict[str, float | None] | None:
     }
 
 
+@_memoized
 def _memory_views(
     memory: Mapping[str, Any],
 ) -> tuple[
@@ -185,6 +221,7 @@ class TemperatureZone:
     crit_temp_c: float | None = None
 
 
+@_memoized
 def _temperature_zone_records(
     temperature: Mapping[str, Any],
 ) -> dict[str, TemperatureZone]:
@@ -228,6 +265,7 @@ def _temperature_zones(temperature: Mapping[str, Any]) -> dict[str, float | None
     }
 
 
+@_memoized
 def _power_view(
     power: Mapping[str, Any],
 ) -> tuple[dict[str, float | None], float | None]:
@@ -277,6 +315,7 @@ def _list_len(value: Any) -> int:
     return len(value) if isinstance(value, list) else 0
 
 
+@_memoized
 def _fan_records(fan: Mapping[str, Any]) -> list[FanRecord]:
     """Speed records from the fan section.
 
@@ -331,6 +370,7 @@ def _fan_records(fan: Mapping[str, Any]) -> list[FanRecord]:
     return speeds
 
 
+@_memoized
 def _disk_records(disk: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Used-GiB records: jtop root view or the Spark per-mountpoint list.
 

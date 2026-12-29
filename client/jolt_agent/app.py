@@ -476,7 +476,7 @@ def _resolve_services(
     tokens_provider: Callable[[], list[str]] | None,
 ) -> _Services:
     """Fill the injectable seams with their production defaults."""
-    registry = registry if registry is not None else default_registry()
+    registry = registry if registry is not None else default_registry(interval=config.interval)
     identity = identity if identity is not None else _default_identity(registry, config.state_dir)
     resolve_tokens: Callable[[], list[str]] = (
         tokens_provider if tokens_provider is not None else (lambda: load_tokens(config.state_dir))
@@ -507,8 +507,32 @@ def _wire_events(app: web.Application, deps: _Services) -> None:
     broker = EventBroker()
     app[KEY_EVENTS] = broker
 
+    # One shared assembly per tick per requested section set: concurrent SSE
+    # clients asking for the same sections share a single registry snapshot
+    # (and provider read) within the sampling interval instead of each one
+    # re-reading the device in its own connection loop.
+    status_cache: dict[tuple[str, ...], tuple[float, dict[str, Any]]] = {}
+    status_lock = asyncio.Lock()
+    status_ttl = max(0.05, app[KEY_CONFIG].interval * 0.95)
+
     async def _events_status(sections: Sequence[str]) -> dict[str, Any]:
-        return await build_status_payload(app, sections)
+        key = tuple(sections)
+        async with status_lock:
+            now = time.monotonic()
+            cached = status_cache.get(key)
+            if cached is not None and now - cached[0] < status_ttl:
+                return cached[1]
+            payload = await build_status_payload(app, sections)
+            status_cache[key] = (time.monotonic(), payload)
+            # Drop expired entries so changing section selections cannot grow
+            # the cache unbounded.
+            for stale_key in [
+                k
+                for k, (built_at, _payload) in status_cache.items()
+                if now - built_at >= status_ttl
+            ]:
+                status_cache.pop(stale_key, None)
+            return payload
 
     register_events_routes(
         app,
@@ -667,7 +691,7 @@ async def serve_agent(
     ``auto_start`` instance; the app lifecycle owns its stop).
     """
     configure_logging()
-    registry = default_registry()
+    registry = default_registry(interval=config.interval)
     identity = _default_identity(registry, config.state_dir)
     app = create_app(config, registry=registry, identity=identity, services=services)
     runner = web.AppRunner(app)

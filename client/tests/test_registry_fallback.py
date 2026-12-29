@@ -24,6 +24,9 @@ behaviour this module pins:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any
+
 from test_provider_jtop import (
     RECORDED_CPU,
     RECORDED_GPU,
@@ -41,6 +44,29 @@ from test_provider_spark import make_provider as make_spark_provider
 from jolt_agent.providers import ProviderRegistry, StubProvider
 from jolt_agent.providers.base import SECTIONS
 from jolt_agent.providers.jtop_provider import JTopyProvider
+
+
+class _BatchCountingProvider(StubProvider):
+    """Stub recording every snapshot() call's requested section list."""
+
+    def __init__(self) -> None:
+        super().__init__("batch-counting")
+        self.calls: list[list[str]] = []
+
+    async def snapshot(self, sections: Sequence[str]) -> dict[str, Any]:
+        self.calls.append(list(sections))
+        return await super().snapshot(sections)
+
+
+async def test_registry_batches_generic_provider_once_per_tick() -> None:
+    """A generic provider is asked once per registry snapshot (not once per
+    section); its missing sections fall through to later providers."""
+    provider = _BatchCountingProvider()
+    registry = ProviderRegistry([provider])
+    data, errors = await registry.snapshot(["cpu", "gpu", "memory"])
+    assert errors == {}
+    assert set(data) == {"cpu", "gpu", "memory"}
+    assert provider.calls == [["cpu", "gpu", "memory"]]
 
 
 async def test_chain_priority_first_ready_provider_wins() -> None:

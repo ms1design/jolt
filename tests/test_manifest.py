@@ -44,7 +44,7 @@ def test_manifest_marketplace_checklist(manifest: dict[str, object]) -> None:
     ).group(1)
     assert manifest["version"] == agent_version
     assert manifest["integration_type"] == "device"
-    assert manifest["iot_class"] == "local_polling"
+    assert manifest["iot_class"] == "local_push"
     assert manifest["config_flow"] is True
     assert manifest["requirements"] == []
     assert manifest["dependencies"] == ["frontend", "http"]

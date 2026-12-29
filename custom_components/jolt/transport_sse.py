@@ -44,7 +44,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from datetime import datetime, timedelta
 from time import monotonic
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 import aiohttp
 from homeassistant.helpers.update_coordinator import UpdateFailed
@@ -67,6 +67,51 @@ _FAILED_CONNECT_LIMIT = 2
 _SSE_RETRY_SECONDS = 300.0
 # Bound one background services-options re-push (POST + agent re-scan).
 _OPTIONS_REFRESH_TIMEOUT_SECONDS = 15.0
+
+
+def _apply_delta_node(current: Any, node: Any) -> Any:
+    """Apply one recursive delta node; returns a sentinel on malformed input."""
+    if not isinstance(node, dict):
+        raise AgentPayloadError("delta node must be an object")
+    kind = node.get("t")
+    if kind == "v":
+        if "v" not in node:
+            raise AgentPayloadError("delta value node missing 'v'")
+        return node["v"]
+    if kind != "d" or not isinstance(current, dict):
+        raise AgentPayloadError("delta dict node needs a mapping base")
+    result = dict(current)
+    removed = node.get("r", [])
+    setters = node.get("s", {})
+    if not isinstance(removed, list) or not isinstance(setters, dict):
+        raise AgentPayloadError("delta node fields malformed")
+    for key in removed:
+        if not isinstance(key, str):
+            raise AgentPayloadError("delta removal key must be a string")
+        result.pop(key, None)
+    for key, child in setters.items():
+        if not isinstance(key, str):
+            raise AgentPayloadError("delta setter key must be a string")
+        if isinstance(child, dict) and child.get("t") == "d":
+            if key not in result or not isinstance(result[key], dict):
+                raise AgentPayloadError("delta dict patch needs an object base")
+            result[key] = _apply_delta_node(result[key], child)
+        else:
+            result[key] = _apply_delta_node(None, child)
+    return result
+
+
+def _apply_delta_payload(
+    base: dict[str, Any] | None, node: Any
+) -> dict[str, Any] | None:
+    """Merge a delta node onto the last full payload; ``None`` when invalid."""
+    if base is None:
+        return None
+    try:
+        merged = _apply_delta_node(base, node)
+    except AgentPayloadError:
+        return None
+    return merged if isinstance(merged, dict) else None
 
 
 @runtime_checkable
@@ -139,6 +184,10 @@ class SSETransport:
         self._fallback_active = False
 
         self._latest: AgentSnapshot | None = None
+        # Last accepted full status payload — base for opt-in delta frames
+        # (reset per connection so a reconnect always starts from the full
+        # first frame).
+        self._last_payload: dict[str, Any] | None = None
         self._last_frame_at = 0.0
         self._last_event_id: str | None = None
         self._reauth_pending = False
@@ -294,6 +343,7 @@ class SSETransport:
         headers = dict(self._headers)
         if self._last_event_id is not None:
             headers["Last-Event-ID"] = self._last_event_id
+        self._last_payload = None  # new connection starts from a full frame
         timeout = aiohttp.ClientTimeout(
             connect=TIMEOUT_CONNECT_SECONDS,
             total=None,  # a live stream must not hit the response timeout
@@ -304,6 +354,7 @@ class SSETransport:
             headers=headers,
             params={
                 "interval": str(self._stream_interval),
+                "delta": "1",
                 **({"sections": self._sections} if self._sections else {}),
             },
             timeout=timeout,
@@ -438,13 +489,21 @@ class SSETransport:
             _LOGGER.debug("ignoring unknown SSE event %r", event)
 
     def _handle_status(self, data: list[str]) -> None:
-        """Parse one status frame and push it into the coordinator."""
+        """Parse one status frame (full or delta) and push it."""
         try:
-            snapshot = parse_status_payload(json.loads("\n".join(data)))
+            raw = json.loads("\n".join(data))
+            if isinstance(raw, dict) and "__delta__" in raw:
+                merged = _apply_delta_payload(self._last_payload, raw["__delta__"])
+                if merged is None:
+                    raise AgentPayloadError("delta frame without a mergeable base")
+                raw = merged
+            snapshot = parse_status_payload(raw)
         except (ValueError, AgentPayloadError) as err:
             self._malformed_frames += 1
             _LOGGER.debug("skipping malformed status frame: %s", err)
             return
+        if isinstance(raw, dict):
+            self._last_payload = raw
         self._latest = snapshot
         self._last_frame_at = monotonic()
         self._reauth_pending = False

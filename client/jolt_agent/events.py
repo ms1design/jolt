@@ -50,16 +50,17 @@ import json
 import logging
 import time
 import uuid
+import zlib
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
-from typing import Any
+from typing import Any, Protocol
 
 from aiohttp import web
 
 from jolt_agent.config import clamp_interval
 from jolt_agent.identity import IdentityResolver
 from jolt_agent.providers import ProviderRegistry
-from jolt_agent.providers.base import SECTIONS
+from jolt_agent.providers.base import DEFAULT_SECTIONS
 
 # HTTP constants. Mirrored locally on purpose (same reason as control.py /
 # services/probe.py): ``app.py`` imports this module, so importing back
@@ -84,6 +85,14 @@ NOTICE_SERVICES = "services_changed"
 StatusPayloadBuilder = Callable[[Sequence[str]], Awaitable[dict[str, Any]]]
 #: Reads identity through the app's crash-safe path (fallback on failure).
 IdentityReader = Callable[[], Awaitable[dict[str, Any]]]
+
+
+class _Compressor(Protocol):
+    """Minimal zlib streaming compressor surface used by the SSE writer."""
+
+    def compress(self, data: bytes) -> bytes: ...
+
+    def flush(self, mode: int = ...) -> bytes: ...
 
 
 class _Subscriber:
@@ -200,15 +209,16 @@ def parse_sections(raw: str | None) -> list[str]:
     """Parse ``?sections=a,b`` into a deduplicated, ordered list.
 
     Unknown names are dropped by the registry snapshot path; missing or
-    empty query falls back to the full canonical SECTIONS — a partial
-    request can narrow, never silently serve nothing.
+    empty query falls back to the narrowed default set (all canonical
+    sections except ``engines``) — a partial request can narrow, never
+    silently serve nothing.
     """
     sections: list[str] = []
     for candidate in (raw or "").split(","):
         candidate = candidate.strip()
         if candidate and candidate not in sections:
             sections.append(candidate)
-    return sections or list(SECTIONS)
+    return sections or list(DEFAULT_SECTIONS)
 
 
 def _requested_interval(request: web.Request, default_interval: float) -> float:
@@ -228,10 +238,15 @@ async def _write_event(
     event: str,
     payload: dict[str, Any] | None,
     event_id: int | None = None,
+    *,
+    compressor: _Compressor | None = None,
 ) -> None:
     """Write one SSE frame (CRLF line endings).
 
     ``payload=None`` writes a keepalive comment frame (``: <event>``).
+    When ``compressor`` is a zlib object in gzip mode every frame is flushed
+    as a sync-flushed gzip chunk; HTTP ``Content-Encoding: gzip`` clients
+    (aiohttp auto-decompress) read transparent SSE bytes.
     """
     if payload is None:
         frame = f": {event}\r\n\r\n"
@@ -240,12 +255,63 @@ async def _write_event(
         if event_id is not None:
             head += f"id: {event_id}\r\n"
         frame = f"{head}data: {json.dumps(payload)}\r\n\r\n"
-    await response.write(frame.encode("utf-8"))
+    encoded = frame.encode("utf-8")
+    if compressor is not None:
+        encoded = compressor.compress(encoded) + compressor.flush(zlib.Z_SYNC_FLUSH)
+    await response.write(encoded)
+
+
+# Single-entry digest cache keyed by the capabilities dict's identity: the
+# registry swaps the dict object on every probe, so each connected stream
+# hashes a capabilities block once per probe instead of once per tick. The
+# dict reference is held so a recycled id can never alias a stale digest.
+_CAPS_DIGEST_CACHE: tuple[dict[str, Any], str] | None = None
+
+
+def _diff_node(old: object, new: object) -> dict[str, Any] | None:
+    """Recursive dict-diff node (lists/scalars replaced atomically).
+
+    Node shapes: ``{"t": "v", "v": value}`` replaces the value;
+    ``{"t": "d", "s": {key: child_node}, "r": [removed_keys]}`` patches a
+    dict. Returns ``None`` when both sides compare equal.
+    """
+    if isinstance(old, dict) and isinstance(new, dict):
+        setters: dict[str, Any] = {}
+        removed = [key for key in old if key not in new]
+        for key, value in new.items():
+            if key not in old:
+                setters[key] = {"t": "v", "v": value}
+                continue
+            child = _diff_node(old[key], value)
+            if child is not None:
+                setters[key] = child
+        if not setters and not removed:
+            return None
+        return {"t": "d", "s": setters, "r": removed}
+    if old == new:
+        return None
+    return {"t": "v", "v": new}
+
+
+def _delta_envelope(previous: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    """Frame payload: full first frame, delta nodes afterwards (opt-in)."""
+    if previous is None:
+        return payload
+    node = _diff_node(previous, payload)
+    if node is None:
+        node = {"t": "d", "s": {}, "r": []}
+    return {"__delta__": node}
 
 
 def _caps_digest(capabilities: dict[str, Any]) -> str:
     """Stable digest of a capabilities block (change detection)."""
-    return json.dumps(capabilities, sort_keys=True, default=str)
+    global _CAPS_DIGEST_CACHE
+    cached = _CAPS_DIGEST_CACHE
+    if cached is not None and cached[0] is capabilities:
+        return cached[1]
+    digest = json.dumps(capabilities, sort_keys=True, default=str)
+    _CAPS_DIGEST_CACHE = (capabilities, digest)
+    return digest
 
 
 async def _hello_payload(
@@ -276,23 +342,28 @@ async def _serve_event_stream(
     """Serve one ``GET /api/v1/events`` connection (the route handler)."""
     interval = _requested_interval(request, default_interval)
     sections = parse_sections(request.query.get("sections"))
-    response = web.StreamResponse(
-        status=200,
-        reason="OK",
-        headers={
-            "Content-Type": "text/event-stream",
-            # The request-id middleware echoes AFTER the handler returns —
-            # too late once a prepared stream's headers are on the wire —
-            # so the echo happens here instead. The AppKey is authoritative
-            # (the middleware minted it before this handler ran); the uuid
-            # fallback only covers bare-app tests without the middleware.
-            REQUEST_ID_HEADER: request.get(REQUEST_ID_KEY)
-            or request.headers.get(REQUEST_ID_HEADER)
-            or uuid.uuid4().hex,
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-        },
-    )
+    use_delta = request.query.get("delta", "").lower() in ("1", "true", "yes")
+    accept_encoding = request.headers.get("Accept-Encoding", "")
+    use_gzip = "gzip" in accept_encoding.lower()
+    headers = {
+        "Content-Type": "text/event-stream",
+        # The request-id middleware echoes AFTER the handler returns —
+        # too late once a prepared stream's headers are on the wire —
+        # so the echo happens here instead. The AppKey is authoritative
+        # (the middleware minted it before this handler ran); the uuid
+        # fallback only covers bare-app tests without the middleware.
+        REQUEST_ID_HEADER: request.get(REQUEST_ID_KEY)
+        or request.headers.get(REQUEST_ID_HEADER)
+        or uuid.uuid4().hex,
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive",
+    }
+    compressor = None
+    if use_gzip:
+        headers["Content-Encoding"] = "gzip"
+        headers["Vary"] = "Accept-Encoding"
+        compressor = zlib.compressobj(6, zlib.DEFLATED, 31)
+    response = web.StreamResponse(status=200, reason="OK", headers=headers)
     await response.prepare(request)
     subscriber = broker.subscribe(response)
     try:
@@ -305,6 +376,8 @@ async def _serve_event_stream(
             identity_reader,
             interval,
             sections,
+            compressor=compressor,
+            use_delta=use_delta,
         )
     except OSError:
         # The peer went away and a write failed — the stream is simply over.
@@ -323,6 +396,9 @@ async def _run_stream(
     identity_reader: IdentityReader,
     interval: float,
     sections: Sequence[str],
+    *,
+    compressor: _Compressor | None = None,
+    use_delta: bool = False,
 ) -> None:
     """The per-connection emission loop: hello -> status ticks + pings + notices.
 
@@ -336,8 +412,14 @@ async def _run_stream(
     # identity change landing during connect must not be swallowed.
     last_rev = identity.rev
     last_caps = _caps_digest(registry.capabilities)
-    await _write_event(response, "hello", await _hello_payload(identity, identity_reader, interval))
+    await _write_event(
+        response,
+        "hello",
+        await _hello_payload(identity, identity_reader, interval),
+        compressor=compressor,
+    )
     seq = 0
+    last_payload: dict[str, Any] | None = None
     next_tick = 0.0  # first snapshot immediately after hello
     next_ping = time.monotonic() + PING_INTERVAL_SECONDS
     while True:
@@ -351,20 +433,42 @@ async def _run_stream(
         pending = subscriber.take_notice()
         if pending is None and now >= next_ping and now < next_tick:
             # Idle window: keepalive comment only — the tick cadence is untouched.
-            await _write_event(response, "ping", None)
+            await _write_event(response, "ping", None, compressor=compressor)
             next_ping = time.monotonic() + PING_INTERVAL_SECONDS
             continue
         if pending is not None:
-            await _write_event(response, "notice", {"reason": pending})
+            await _write_event(response, "notice", {"reason": pending}, compressor=compressor)
         if identity.rev != last_rev:
             last_rev = identity.rev
-            await _write_event(response, "notice", {"reason": NOTICE_IDENTITY, "rev": last_rev})
+            await _write_event(
+                response,
+                "notice",
+                {"reason": NOTICE_IDENTITY, "rev": last_rev},
+                compressor=compressor,
+            )
         caps = _caps_digest(registry.capabilities)
         if caps != last_caps:
             last_caps = caps
-            await _write_event(response, "notice", {"reason": NOTICE_CAPABILITIES})
+            await _write_event(
+                response,
+                "notice",
+                {"reason": NOTICE_CAPABILITIES},
+                compressor=compressor,
+            )
         seq += 1
-        await _write_event(response, "status", await status_payload(sections), seq)
+        payload = await status_payload(sections)
+        if use_delta:
+            frame_payload = _delta_envelope(last_payload, payload)
+            last_payload = payload
+        else:
+            frame_payload = payload
+        await _write_event(
+            response,
+            "status",
+            frame_payload,
+            seq,
+            compressor=compressor,
+        )
         stamped = time.monotonic()
         next_tick = stamped + interval
         next_ping = stamped + PING_INTERVAL_SECONDS

@@ -33,6 +33,12 @@ SECTIONS: tuple[str, ...] = (
     "board",
 )
 
+# The default wire set: every canonical section except the engines block
+# (rarely consumed; the integration's options default omits it too). A
+# request without ``?sections=`` gets this narrowed set; an explicit
+# ``?sections=engines`` still serves it.
+DEFAULT_SECTIONS: tuple[str, ...] = tuple(name for name in SECTIONS if name != "engines")
+
 
 @runtime_checkable
 class Provider(Protocol):

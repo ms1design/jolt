@@ -21,10 +21,10 @@ from custom_components.jolt import async_setup
 from custom_components.jolt import images as images_module
 from custom_components.jolt.images import (
     IMAGES_URL_PREFIX,
+    async_register_image_routes,
     file_digest,
     image_urls,
     match_device_image,
-    register_image_routes,
     resolve_asset,
 )
 
@@ -126,7 +126,7 @@ async def test_route_serves_png_with_immutable_cache(
     hass: HomeAssistant, hass_client_no_auth: Any
 ) -> None:
     assert await async_setup_component(hass, http_component.DOMAIN, {})
-    register_image_routes(hass)
+    await async_register_image_routes(hass)
     client = await hass_client_no_auth()
     resp = await client.get(f"{IMAGES_URL_PREFIX}/agx_thor.png")
     assert resp.status == 200
@@ -140,7 +140,7 @@ async def test_route_404s_unknown_and_crafted_names(
     hass: HomeAssistant, hass_client_no_auth: Any
 ) -> None:
     assert await async_setup_component(hass, http_component.DOMAIN, {})
-    register_image_routes(hass)
+    await async_register_image_routes(hass)
     client = await hass_client_no_auth()
     assert (await client.get(f"{IMAGES_URL_PREFIX}/nope.png")).status == 404
     assert (await client.get(f"{IMAGES_URL_PREFIX}/agx_thor.txt")).status == 404
@@ -165,10 +165,10 @@ async def test_register_is_idempotent_and_flags(
 ) -> None:
     fake = _FakeHttp()
     hass.http = fake  # type: ignore[attr-defined] — the component sets it dynamically
-    register_image_routes(hass)
+    await async_register_image_routes(hass)
     assert hass.data[images_module._ROUTED_KEY] is True
     assert len(fake.views) == 1
-    register_image_routes(hass)  # once per process, never twice
+    await async_register_image_routes(hass)  # once per process, never twice
     assert len(fake.views) == 1
 
 

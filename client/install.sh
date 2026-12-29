@@ -608,6 +608,14 @@ fetch_and_unpack_release() {
     do_run mkdir -p "$staging"
     do_run curl -fsSL -o "${staging}/${tarball}" "${base}/${tarball}"
     do_run curl -fsSL -o "${staging}/SHA256SUMS" "${base}/SHA256SUMS"
+    # The root-run install creates staging with root ownership unless we
+    # hand it back to the service user; the in-service self-upgrade runs as
+    # jolt-agent and must be able to write (root-owned staging surfaced as a
+    # generic "release download failed" PermissionError).
+    if (( ! DRY_RUN )); then
+        chown -R "${SERVICE_USER}:${JTOP_GROUP}" "$staging" \
+            || warn "could not chown ${staging} to ${SERVICE_USER} — self-upgrade may fail"
+    fi
     if (( ! DRY_RUN )); then
         (cd "$staging" && grep " ${tarball}\$" SHA256SUMS | sha256sum -c -) \
             || die "sha256 verification failed for ${tarball}"
@@ -719,6 +727,18 @@ flip_current() {
     else
         mkdir -p "$OPT_ROOT"
         ln -sfn "$target" "${OPT_ROOT}/current"
+    fi
+}
+
+# The agent self-upgrade runs as SERVICE_USER under ProtectSystem=strict:
+# it must own OPT_ROOT (releases/ + current symlink) and have it in
+# ReadWritePaths. Repair ownership on every install/re-run so older
+# root-owned trees become self-upgradable.
+ensure_opt_ownership() {
+    (( DRY_RUN )) && return 0
+    if [[ -d "$OPT_ROOT" ]]; then
+        chown -R "${SERVICE_USER}:${JTOP_GROUP}" "$OPT_ROOT" \
+            || warn "could not chown ${OPT_ROOT} to ${SERVICE_USER} — self-upgrade may fail"
     fi
 }
 
@@ -1019,6 +1039,7 @@ main() {
     ensure_system_jetson_stats
     maybe_system_jtop
     flip_current
+    ensure_opt_ownership
     install_assets
     install_mdns
     install_unit

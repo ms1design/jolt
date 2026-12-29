@@ -28,6 +28,7 @@ from homeassistant.helpers.restore_state import async_get as async_get_restore_s
 
 from .api import (
     API_TIMEOUT,
+    AgentHttpError,
     AgentPayloadError,
     JetsonApi,
     create_agent_session,
@@ -56,7 +57,7 @@ from .economics import TokenEconomics
 from .energy_prefs import EnergyPrice, EnergyPriceResolver
 from .entity import build_device_info
 from .fx import FxRate, FxResolver
-from .images import register_image_routes
+from .images import async_register_image_routes
 from .litellm import fetch_model_info
 from .litellm_settings import EffectiveLitellm, LitellmSettings, effective_for_entry
 from .sensors_extract import clear_extract_cache
@@ -140,7 +141,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     ``/jolt/jolt-ha-card.js`` is the integration-served dashboard card
     (BYO-frontend; see card_frontend.py).
     """
-    register_image_routes(hass)
+    await async_register_image_routes(hass)
     await async_register_card_static(hass)
     return True
 
@@ -1242,6 +1243,17 @@ async def _metrics_feed(
     while True:
         try:
             payload = await _fetch_services(api)
+        except AgentHttpError as err:
+            # 503 is the agent's upgrade gate (normal during a staged
+            # self-upgrade) — degrade quietly at DEBUG; other HTTP failures
+            # keep the first-failure warning.
+            if err.status == 503:
+                if not warned:
+                    _LOGGER.debug("metrics feed paused: %s", err)
+                    warned = True
+            elif not warned:
+                _LOGGER.warning("metrics feed unavailable: %s", err)
+                warned = True
         except Exception as err:  # noqa: BLE001 — the loop must never die
             # A services outage degrades to stale rates: the engine's
             # sampled_at windows simply stop advancing. First failure logs

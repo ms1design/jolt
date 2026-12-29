@@ -2137,6 +2137,93 @@ async def test_entity_live_payload_populates_tps_and_local_window(
     assert _float(duplicate) == pytest.approx(_float(local))
 
 
+async def test_duplicate_stamp_feed_notifies_when_window_pairs(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A duplicate-stamp tick that closes a pending live window must notify.
+
+    The tick consumes no new scrape, but the spend landed by telemetry pairs
+    the pending live tokens into ``local_window``; the entity gate must not
+    suppress that state change.
+    """
+    aioclient_mock.get(PRICE_URL, json=model_info_payload(f"http://{HOST}:8888/v1"))
+    stamp1 = _stamp_at(1000)
+    stamp2 = _stamp_at(1002)
+    live1 = {
+        "decode_tps": 50.0,
+        "prefill_tps": 0.0,
+        "requests_running": 1.0,
+        "requests_waiting": 0.0,
+        "generation_tokens_running": 10.0,
+        "sampled_at": stamp1,
+        "source": "health",
+    }
+    live2 = {**live1, "sampled_at": stamp2}
+    holder: dict[str, Any] = {
+        "payload": services_payload(
+            tensorfold_record(1000.0, 200.0, sampled_at=stamp1, live=live1),
+            litellm_record(),
+        )
+    }
+    entry = await _setup(
+        hass,
+        aioclient_mock,
+        holder,
+        options={CONF_LITELLM_ADMIN_KEY: ADMIN_KEY, CONF_FX_RATE: 1.0},
+    )
+    runtime = get_runtime_data(entry)
+    services = runtime.services
+    assert services is not None
+    await services.async_refresh()
+    await hass.async_block_till_done()  # pricing + FX bind
+    await _panel_price(hass, entry, number=3.6)
+
+    await _feed(hass, entry)  # baseline live sample, no token delta
+    holder["payload"] = services_payload(
+        tensorfold_record(1000.0, 200.0, sampled_at=stamp2, live=live2),
+        litellm_record(),
+    )
+    await _feed(hass, entry)  # +100 live tokens pending, no spend delta yet
+    economics = runtime.economics
+    assert isinstance(economics, TokenEconomics)
+    assert economics.local_window is None
+
+    await _charge(hass, entry)  # telemetry lands spend (no services tick)
+    assert economics.spend_total > 0.0
+
+    # Duplicate stamp: no new scrape, but pending tokens pair with spend.
+    await _feed(hass, entry)
+    assert economics.local_window is not None
+    local = _state(hass, entry, "token_cost_local")
+    assert local is not None and local.state != "unknown"
+    assert _float(local) == pytest.approx(economics.local_window, rel=0.05)
+
+
+async def test_equal_snapshot_refresh_notifies_economics_sensors(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Timer refresh serving an equal snapshot still updates economics states.
+
+    ``always_update=False`` suppresses the framework entity fan-out, but each
+    accepted refresh integrates new energy/spend; the sample observer must
+    nudge listeners so the energy/spend entities reflect it.
+    """
+    holder: dict[str, Any] = {"payload": services_payload(vllm_record())}
+    entry = await _setup(hass, aioclient_mock, holder)
+    runtime = get_runtime_data(entry)
+    economics = runtime.economics
+    assert isinstance(economics, TokenEconomics)
+    before = _float(_state(hass, entry, "energy")) or 0.0
+    await asyncio.sleep(0.05)
+    await runtime.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert economics.energy_kwh > before
+    after = _float(_state(hass, entry, "energy"))
+    assert after is not None
+    assert after == pytest.approx(economics.energy_kwh, rel=1e-6)
+    assert after > before
+
+
 async def test_entity_live_payload_malformed_scalars_do_not_raise(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:

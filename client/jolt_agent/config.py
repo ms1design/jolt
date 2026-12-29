@@ -44,6 +44,7 @@ class AgentConfig:
     port: int = DEFAULT_PORT
     interval: float = DEFAULT_INTERVAL
     state_dir: Path = field(default_factory=default_state_dir)
+    include_processes: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "interval", clamp_interval(self.interval))

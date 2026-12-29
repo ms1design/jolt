@@ -33,11 +33,10 @@ SECTIONS: tuple[str, ...] = (
     "board",
 )
 
-# The default wire set: every canonical section except the engines block
-# (rarely consumed; the integration's options default omits it too). A
-# request without ``?sections=`` gets this narrowed set; an explicit
-# ``?sections=engines`` still serves it.
-DEFAULT_SECTIONS: tuple[str, ...] = tuple(name for name in SECTIONS if name != "engines")
+# The legacy default wire set: the full canonical set (kept as an alias so
+# existing importers/tests stay stable). A request without ``?sections=``
+# serves every section, including ``engines``.
+DEFAULT_SECTIONS: tuple[str, ...] = SECTIONS
 
 
 @runtime_checkable

@@ -128,6 +128,10 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
         # entity listener notifications — time-integration consumers like
         # economics still need the elapsed sample tick).
         self._sample_listeners: list[Callable[[], None]] = []
+        # Accepted-sample sequence for which the entity listener fan-out most
+        # recently ran: lets a sample-only observer defer an economics nudge
+        # until it knows HA is not about to fan out anyway.
+        self._last_entity_notify_seq = 0
         # The SSE transport pushes into its coordinator : bind the push
         # target now that the coordinator exists. The poll transport has no
         # such hook (duck-typed: keeps the coordinator import-cycle free).
@@ -156,6 +160,17 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
     def accepted_seq(self) -> int:
         """Sequence number of accepted snapshots (one per success/push)."""
         return self._accepted_seq
+
+    @property
+    def last_entity_notify_seq(self) -> int:
+        """Accepted-sample sequence of the last entity listener fan-out."""
+        return self._last_entity_notify_seq
+
+    @callback
+    def async_update_listeners(self) -> None:
+        """Notify entity listeners, recording which sample round ran."""
+        self._last_entity_notify_seq = self._accepted_seq
+        super().async_update_listeners()
 
     @callback
     def async_add_sample_listener(

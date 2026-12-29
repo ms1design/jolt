@@ -60,7 +60,7 @@ from aiohttp import web
 from jolt_agent.config import clamp_interval
 from jolt_agent.identity import IdentityResolver
 from jolt_agent.providers import ProviderRegistry
-from jolt_agent.providers.base import DEFAULT_SECTIONS
+from jolt_agent.providers.base import SECTIONS
 
 # HTTP constants. Mirrored locally on purpose (same reason as control.py /
 # services/probe.py): ``app.py`` imports this module, so importing back
@@ -76,13 +76,17 @@ LOGGER = logging.getLogger("jolt_agent.events")
 #: Keepalive comment cadence(``: ping`` every 15 s).
 PING_INTERVAL_SECONDS = 15.0
 
+#: Send a full keyframe periodically on opt-in delta streams so a client can
+#: never drift indefinitely even if a frame was rejected.
+DELTA_KEYFRAME_EVERY = 30
+
 # Notice reasons — the integration re-reads /identity on any of them.
 NOTICE_IDENTITY = "identity_changed"
 NOTICE_CAPABILITIES = "capabilities_changed"
 NOTICE_SERVICES = "services_changed"
 
 #: Builds one full status payload — the exact ``GET /status`` response dict.
-StatusPayloadBuilder = Callable[[Sequence[str]], Awaitable[dict[str, Any]]]
+StatusPayloadBuilder = Callable[[Sequence[str], float], Awaitable[dict[str, Any]]]
 #: Reads identity through the app's crash-safe path (fallback on failure).
 IdentityReader = Callable[[], Awaitable[dict[str, Any]]]
 
@@ -209,16 +213,15 @@ def parse_sections(raw: str | None) -> list[str]:
     """Parse ``?sections=a,b`` into a deduplicated, ordered list.
 
     Unknown names are dropped by the registry snapshot path; missing or
-    empty query falls back to the narrowed default set (all canonical
-    sections except ``engines``) — a partial request can narrow, never
-    silently serve nothing.
+    empty query falls back to the full canonical set (legacy default) —
+    a partial request can narrow, never silently serve nothing.
     """
     sections: list[str] = []
     for candidate in (raw or "").split(","):
         candidate = candidate.strip()
         if candidate and candidate not in sections:
             sections.append(candidate)
-    return sections or list(DEFAULT_SECTIONS)
+    return sections or list(SECTIONS)
 
 
 def _requested_interval(request: web.Request, default_interval: float) -> float:
@@ -275,6 +278,10 @@ def _diff_node(old: object, new: object) -> dict[str, Any] | None:
     ``{"t": "d", "s": {key: child_node}, "r": [removed_keys]}`` patches a
     dict. Returns ``None`` when both sides compare equal.
     """
+    if old is new:
+        return None
+    if type(old) is not type(new) and (isinstance(old, bool) or isinstance(new, bool)):
+        return {"t": "v", "v": new}
     if isinstance(old, dict) and isinstance(new, dict):
         setters: dict[str, Any] = {}
         removed = [key for key in old if key not in new]
@@ -293,14 +300,68 @@ def _diff_node(old: object, new: object) -> dict[str, Any] | None:
     return {"t": "v", "v": new}
 
 
-def _delta_envelope(previous: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+def _delta_envelope(
+    previous: dict[str, Any] | None,
+    payload: dict[str, Any],
+    *,
+    base: int | None = None,
+    seq: int | None = None,
+    epoch: str | None = None,
+) -> dict[str, Any]:
     """Frame payload: full first frame, delta nodes afterwards (opt-in)."""
     if previous is None:
         return payload
     node = _diff_node(previous, payload)
     if node is None:
         node = {"t": "d", "s": {}, "r": []}
-    return {"__delta__": node}
+    envelope: dict[str, Any] = {"__delta__": node}
+    if base is not None:
+        envelope["__base__"] = base
+    if seq is not None:
+        envelope["__seq__"] = seq
+    if epoch is not None:
+        envelope["__epoch__"] = epoch
+    return envelope
+
+
+def _keyframe_envelope(payload: dict[str, Any], *, epoch: str, seq: int) -> dict[str, Any]:
+    """Full keyframe carrying the stream epoch/sequence metadata.
+
+    Copy-on-write: the cached payload is never mutated. Legacy clients ignore
+    the unknown top-level ``__*`` keys; delta-aware clients strip them before
+    storing the base payload.
+    """
+    frame = dict(payload)
+    frame["__epoch__"] = epoch
+    frame["__seq__"] = seq
+    return frame
+
+
+def _accepts_gzip(header: str) -> bool:
+    """True when ``Accept-Encoding`` allows gzip (honours ``q=0``)."""
+    gzip_q: float | None = None
+    wildcard_q: float | None = None
+    for raw_item in header.split(","):
+        item = raw_item.strip()
+        if not item:
+            continue
+        token, _, params = item.partition(";")
+        token = token.strip().lower()
+        q = 1.0
+        for param in params.split(";"):
+            key, _, value = param.strip().partition("=")
+            if key.strip().lower() == "q":
+                try:
+                    q = float(value.strip())
+                except ValueError:
+                    q = 0.0
+        if token == "gzip":
+            gzip_q = q
+        elif token == "*":
+            wildcard_q = q
+    if gzip_q is None:
+        return wildcard_q is not None and wildcard_q > 0.0
+    return gzip_q > 0.0
 
 
 def _caps_digest(capabilities: dict[str, Any]) -> str:
@@ -344,7 +405,7 @@ async def _serve_event_stream(
     sections = parse_sections(request.query.get("sections"))
     use_delta = request.query.get("delta", "").lower() in ("1", "true", "yes")
     accept_encoding = request.headers.get("Accept-Encoding", "")
-    use_gzip = "gzip" in accept_encoding.lower()
+    use_gzip = _accepts_gzip(accept_encoding)
     headers = {
         "Content-Type": "text/event-stream",
         # The request-id middleware echoes AFTER the handler returns —
@@ -357,11 +418,11 @@ async def _serve_event_stream(
         or uuid.uuid4().hex,
         "Cache-Control": "no-cache",
         "Connection": "keep-alive",
+        "Vary": "Accept-Encoding",
     }
     compressor = None
     if use_gzip:
         headers["Content-Encoding"] = "gzip"
-        headers["Vary"] = "Accept-Encoding"
         compressor = zlib.compressobj(6, zlib.DEFLATED, 31)
     response = web.StreamResponse(status=200, reason="OK", headers=headers)
     await response.prepare(request)
@@ -419,7 +480,9 @@ async def _run_stream(
         compressor=compressor,
     )
     seq = 0
+    epoch = uuid.uuid4().hex
     last_payload: dict[str, Any] | None = None
+    frames_since_full = 0
     next_tick = 0.0  # first snapshot immediately after hello
     next_ping = time.monotonic() + PING_INTERVAL_SECONDS
     while True:
@@ -456,9 +519,21 @@ async def _run_stream(
                 compressor=compressor,
             )
         seq += 1
-        payload = await status_payload(sections)
+        payload = await status_payload(sections, interval)
         if use_delta:
-            frame_payload = _delta_envelope(last_payload, payload)
+            full_keyframe = last_payload is None or frames_since_full >= DELTA_KEYFRAME_EVERY
+            if full_keyframe:
+                frame_payload = _keyframe_envelope(payload, epoch=epoch, seq=seq)
+                frames_since_full = 1
+            else:
+                frame_payload = _delta_envelope(
+                    last_payload,
+                    payload,
+                    base=seq - 1,
+                    seq=seq,
+                    epoch=epoch,
+                )
+                frames_since_full += 1
             last_payload = payload
         else:
             frame_payload = payload
@@ -475,6 +550,7 @@ async def _run_stream(
 
 
 __all__ = [
+    "DELTA_KEYFRAME_EVERY",
     "KEY_EVENTS",
     "NOTICE_CAPABILITIES",
     "NOTICE_IDENTITY",

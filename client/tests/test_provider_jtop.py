@@ -1230,6 +1230,12 @@ def test_default_registry_threads_sampling_interval(monkeypatch: pytest.MonkeyPa
     assert provider._interval == 2.5
 
 
+def test_default_registry_threads_include_processes(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_fake_jtop_module(monkeypatch)
+    assert default_registry().chain[0]._include_processes is False
+    assert default_registry(include_processes=True).chain[0]._include_processes is True
+
+
 def test_default_registry_jtop_wins_over_spark(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_fake_jtop_module(monkeypatch)
     spark_module = _SparkModule("jolt_agent.providers.spark_provider")

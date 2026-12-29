@@ -95,6 +95,7 @@ class ProviderRegistry:
             "controls": [],
             "nvpmodel_models": [],
         }
+        self._capabilities_rev = 0
 
     @property
     def providers(self) -> tuple[str, ...]:
@@ -110,6 +111,11 @@ class ProviderRegistry:
     def capabilities(self) -> dict[str, Any]:
         """Capabilities aggregated by the last ``probe()`` run."""
         return self._capabilities
+
+    @property
+    def capabilities_rev(self) -> int:
+        """Revision counter bumped when a probe changes the capabilities."""
+        return self._capabilities_rev
 
     async def probe(self) -> dict[str, Any]:
         """Run the startup capability probe across all providers.
@@ -133,6 +139,8 @@ class ProviderRegistry:
             for key, value in result.items():
                 if key not in caps:
                     caps[key] = value
+        if caps != self._capabilities:
+            self._capabilities_rev += 1
         self._capabilities = caps
         return caps
 
@@ -196,6 +204,21 @@ class ProviderRegistry:
                         "retryable": True,
                     },
                 )
+            if not isinstance(part, dict):
+                LOGGER.warning(
+                    "provider %s returned a malformed snapshot for section %s",
+                    provider.name,
+                    section,
+                )
+                return (
+                    False,
+                    None,
+                    {
+                        "code": "internal_error",
+                        "message": "provider failure",
+                        "retryable": True,
+                    },
+                )
             if section in part:
                 return True, part[section], None
             return False, None, None
@@ -227,6 +250,19 @@ class ProviderRegistry:
                     for section in pending:
                         failures[section] = failure
                     continue
+                if not isinstance(part, dict) or not isinstance(part_errors, dict):
+                    LOGGER.warning(
+                        "provider %s returned a malformed detailed snapshot",
+                        provider.name,
+                    )
+                    failure = {
+                        "code": "internal_error",
+                        "message": "provider failure",
+                        "retryable": True,
+                    }
+                    for section in pending:
+                        failures[section] = failure
+                    continue
                 for section, value in part.items():
                     if section in pending:
                         data[section] = value
@@ -234,7 +270,15 @@ class ProviderRegistry:
                         failures.pop(section, None)
                 for section, failure in part_errors.items():
                     if section in pending:
-                        failures[section] = failure
+                        failures[section] = (
+                            failure
+                            if isinstance(failure, dict)
+                            else {
+                                "code": "internal_error",
+                                "message": "provider failure",
+                                "retryable": True,
+                            }
+                        )
                 continue
             # Generic provider: one batched call first; only a raised
             # ProviderError/exception falls back to per-section isolation.
@@ -250,6 +294,20 @@ class ProviderRegistry:
                     elif failure is not None:
                         failures[section] = failure
             else:
+                if not isinstance(part, dict):
+                    LOGGER.warning(
+                        "provider %s returned a malformed snapshot for sections %s",
+                        provider.name,
+                        ",".join(pending),
+                    )
+                    failure = {
+                        "code": "internal_error",
+                        "message": "provider failure",
+                        "retryable": True,
+                    }
+                    for section in pending:
+                        failures[section] = failure
+                    continue
                 for section, value in part.items():
                     if section in pending:
                         data[section] = value
@@ -263,18 +321,24 @@ class ProviderRegistry:
         return data, errors
 
 
-def _build_jtop_provider(interval: float | None = None) -> JTopyProvider | None:
+def _build_jtop_provider(
+    interval: float | None = None, *, include_processes: bool = False
+) -> JTopyProvider | None:
     """``JTopyProvider`` when the ``jtop`` library imports; else None.
 
     ``jtop`` is a device-only dependency — build/CI machines never have it,
     and a broken device install must degrade to the fallback chain, never
     crash the agent at startup. ``interval`` is the configured sampling
-    cadence (the jtop client construction interval) when known.
+    cadence (the jtop client construction interval) when known;
+    ``include_processes`` exposes the legacy ``cpu.processes`` table.
     """
     try:
         if not jtop_available():
             return None
-        return JTopyProvider(interval=interval) if interval is not None else JTopyProvider()
+        return JTopyProvider(
+            interval=interval if interval is not None else 1.0,
+            include_processes=include_processes,
+        )
     except Exception:
         LOGGER.warning("jtop provider unavailable", exc_info=True)
         return None
@@ -321,7 +385,9 @@ def _dgx_spark_host() -> bool:
     return False
 
 
-def default_registry(interval: float | None = None) -> ProviderRegistry:
+def default_registry(
+    interval: float | None = None, *, include_processes: bool = False
+) -> ProviderRegistry:
     """Registry wired at runtime, host-shaped.
 
     Jetson: ``jtop -> spark -> stubs`` (unchanged). DGX Spark hosts flip the
@@ -329,11 +395,16 @@ def default_registry(interval: float | None = None) -> ProviderRegistry:
     and its family detection keys on Jetson P-Numbers only, while the spark
     chain is the DGX-native source (nvidia-smi/psutil, ``dgx-spark`` family,
     the real control surface). ``interval`` is the configured stream/sampling
-    interval passed to the jtop client when one is created.
+    interval passed to the jtop client when one is created; ``include_processes``
+    opts into the legacy ``cpu.processes`` table (off by default).
     """
     dgx = _dgx_spark_host()
     spark_provider = None if not dgx else _build_spark_provider()
-    jtop_provider = None if dgx and spark_provider is not None else _build_jtop_provider(interval)
+    jtop_provider = (
+        None
+        if dgx and spark_provider is not None
+        else _build_jtop_provider(interval, include_processes=include_processes)
+    )
     providers: list[Provider] = []
     if jtop_provider is not None:
         providers.append(jtop_provider)

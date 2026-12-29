@@ -141,3 +141,29 @@ def test_collect_caches_until_clear_seam(tmp_path: Path, monkeypatch: pytest.Mon
     fresh = sysfs_health.collect(max_age=5.0)
     assert fresh is not None and fresh is not first
     assert fresh["fans"][0]["duty_pct"] != first["fans"][0]["duty_pct"]
+
+
+def test_collect_ttl_bypass_and_sysfs_root_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root_a = tmp_path / "a"
+    _seed_tree(root_a)
+    monkeypatch.setattr(sysfs_health, "SYSFS", str(root_a / "sys"))
+    monkeypatch.setattr(sysfs_health, "_collect_codec", lambda: None)
+    sysfs_health.clear_cache()
+
+    first = sysfs_health.collect(max_age=5.0)
+    assert first is not None
+    pwm_a = root_a / "sys" / "class" / "hwmon" / "hwmon1" / "pwm1"
+    pwm_a.write_text("200\n")
+    bypass = sysfs_health.collect(max_age=0.0)
+    assert bypass is not None and bypass is not first
+    assert bypass["fans"][0]["duty_pct"] != first["fans"][0]["duty_pct"]
+
+    root_b = tmp_path / "b"
+    _seed_tree(root_b)
+    (root_b / "sys" / "class" / "hwmon" / "hwmon1" / "pwm1").write_text("50\n")
+    monkeypatch.setattr(sysfs_health, "SYSFS", str(root_b / "sys"))
+    second = sysfs_health.collect(max_age=5.0)
+    assert second is not None and second is not first
+    assert second["fans"][0]["duty_pct"] != first["fans"][0]["duty_pct"]

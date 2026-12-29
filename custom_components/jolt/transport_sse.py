@@ -140,6 +140,10 @@ class _ListenerDispatchError(Exception):
     """A coordinator/listener dispatch raised while handling a status frame."""
 
 
+class _DeltaResyncError(Exception):
+    """The delta base diverged or a delta frame was malformed — reconnect."""
+
+
 class SSETransport:
     """Consumes the agent's SSE telemetry stream and pushes snapshots.
 
@@ -188,6 +192,8 @@ class SSETransport:
         # (reset per connection so a reconnect always starts from the full
         # first frame).
         self._last_payload: dict[str, Any] | None = None
+        self._payload_seq: int | None = None
+        self._payload_epoch: str | None = None
         self._last_frame_at = 0.0
         self._last_event_id: str | None = None
         self._reauth_pending = False
@@ -250,6 +256,12 @@ class SSETransport:
         if self._fallback_active or self._latest is None:
             return None
         return self._last_frame_at
+
+    def _reset_payload_state(self) -> None:
+        """Forget the delta base (new connection / forced resync)."""
+        self._last_payload = None
+        self._payload_seq = None
+        self._payload_epoch = None
 
     # -- AgentTransport interface ----------------------------------------
 
@@ -320,6 +332,14 @@ class SSETransport:
                 self._note_stream_end("server closed the event stream")
             except asyncio.CancelledError:
                 raise
+            except _DeltaResyncError as err:
+                _LOGGER.warning("SSE delta resync required: %s", err)
+                self._reset_payload_state()
+                self._note_stream_end(str(err))
+                if self._stopping:
+                    break
+                await self._sleep_backoff()
+                continue
             except TimeoutError:
                 window = AVAILABILITY_MULTIPLIER * self._stream_interval
                 self._note_stream_end(f"no frame for {window:.1f}s — stream stale")
@@ -343,7 +363,7 @@ class SSETransport:
         headers = dict(self._headers)
         if self._last_event_id is not None:
             headers["Last-Event-ID"] = self._last_event_id
-        self._last_payload = None  # new connection starts from a full frame
+        self._reset_payload_state()  # new connection starts from a full frame
         timeout = aiohttp.ClientTimeout(
             connect=TIMEOUT_CONNECT_SECONDS,
             total=None,  # a live stream must not hit the response timeout
@@ -488,22 +508,107 @@ class SSETransport:
         elif event is not None or data:
             _LOGGER.debug("ignoring unknown SSE event %r", event)
 
+    @staticmethod
+    def _valid_frame_meta(value: object, *, integer: bool) -> bool:
+        """Validate one delta-envelope metadata field."""
+        if integer:
+            return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+        return isinstance(value, str) and bool(value)
+
+    def _merge_delta_frame(self, raw: dict[str, Any]) -> dict[str, Any]:
+        """Validate one delta envelope against the accepted base and merge it."""
+        if self._last_payload is None:
+            raise AgentPayloadError("delta frame without a mergeable base")
+        has_meta = any(key in raw for key in ("__epoch__", "__base__", "__seq__"))
+        if has_meta:
+            epoch = raw.get("__epoch__")
+            base = raw.get("__base__")
+            seq = raw.get("__seq__")
+            if (
+                not self._valid_frame_meta(epoch, integer=False)
+                or not self._valid_frame_meta(base, integer=True)
+                or not self._valid_frame_meta(seq, integer=True)
+            ):
+                raise AgentPayloadError("delta envelope metadata malformed")
+            assert (
+                isinstance(epoch, str)
+                and isinstance(base, int)
+                and isinstance(seq, int)
+            )
+            if (
+                self._payload_epoch != epoch
+                or self._payload_seq != base
+                or seq != base + 1
+            ):
+                raise AgentPayloadError(
+                    "delta base mismatch "
+                    f"(expected epoch={self._payload_epoch!r} "
+                    f"seq={self._payload_seq!r}, got epoch={epoch!r} "
+                    f"base={base!r} seq={seq!r})"
+                )
+        elif self._payload_seq is not None:
+            raise AgentPayloadError("delta frame missing envelope metadata")
+        merged = _apply_delta_payload(self._last_payload, raw["__delta__"])
+        if merged is None:
+            raise AgentPayloadError("delta frame failed to merge")
+        return merged
+
     def _handle_status(self, data: list[str]) -> None:
-        """Parse one status frame (full or delta) and push it."""
+        """Parse one status frame (full or delta) and push it.
+
+        Delta frames carry ``__epoch__``/``__base__``/``__seq__``: the base
+        must be the exact accepted payload. Any parse/merge/base failure on
+        a frame that would otherwise keep a divergent base forces a reconnect
+        (the next connection starts from a full keyframe). Full frames without
+        metadata are still accepted (legacy agents that do not opt into
+        deltas); a delta without metadata is accepted only against a legacy
+        full frame that also had none.
+        """
+        envelope: dict[str, Any] | None = None
         try:
-            raw = json.loads("\n".join(data))
-            if isinstance(raw, dict) and "__delta__" in raw:
-                merged = _apply_delta_payload(self._last_payload, raw["__delta__"])
-                if merged is None:
-                    raise AgentPayloadError("delta frame without a mergeable base")
-                raw = merged
+            parsed = json.loads("\n".join(data))
+            if isinstance(parsed, dict) and "__delta__" in parsed:
+                envelope = parsed
+                raw = self._merge_delta_frame(parsed)
+            elif isinstance(parsed, dict):
+                raw = parsed
+                has_meta = any(
+                    key in parsed for key in ("__epoch__", "__seq__", "__base__")
+                )
+                if has_meta:
+                    epoch = parsed.get("__epoch__")
+                    seq = parsed.get("__seq__")
+                    if not (
+                        self._valid_frame_meta(epoch, integer=False)
+                        and self._valid_frame_meta(seq, integer=True)
+                    ):
+                        raise AgentPayloadError("full frame metadata malformed")
+            else:
+                raise AgentPayloadError("status payload is not a JSON object")
             snapshot = parse_status_payload(raw)
         except (ValueError, AgentPayloadError) as err:
             self._malformed_frames += 1
-            _LOGGER.debug("skipping malformed status frame: %s", err)
+            _LOGGER.debug("malformed status frame: %s", err)
+            if self._last_payload is not None or envelope is not None:
+                raise _DeltaResyncError(f"malformed status frame: {err}") from err
             return
-        if isinstance(raw, dict):
-            self._last_payload = raw
+        # Store the base payload without the envelope metadata: deltas are
+        # diffed against the pure payload.
+        self._last_payload = {
+            key: value
+            for key, value in raw.items()
+            if key not in ("__epoch__", "__seq__", "__base__", "__delta__")
+        }
+        if envelope is not None:
+            if "__seq__" in envelope:
+                self._payload_seq = int(envelope["__seq__"])
+                self._payload_epoch = str(envelope["__epoch__"])
+        elif "__seq__" in raw:
+            self._payload_seq = int(raw["__seq__"])
+            self._payload_epoch = str(raw["__epoch__"])
+        else:
+            self._payload_seq = None
+            self._payload_epoch = None
         self._latest = snapshot
         self._last_frame_at = monotonic()
         self._reauth_pending = False

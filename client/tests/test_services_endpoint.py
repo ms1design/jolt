@@ -12,6 +12,8 @@ default, cached-scan serving, custom-probe entries. Self-contained fakes
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -423,5 +425,49 @@ async def test_services_payload_json_cache_invalidates_on_scan() -> None:
         assert prober.payload_json() is first  # same bytes object on cache hit
         await prober.scan_once()
         assert prober.payload_json() is not first
+    finally:
+        await prober.stop()
+
+
+class _FakeMetrics:
+    """Minimal metrics scraper returning one deterministic block."""
+
+    async def collect(
+        self,
+        ctx: object,
+        kind: str,
+        port: int,
+        *,
+        model_ids: Sequence[str] = (),
+        auth_headers: Mapping[str, str] | None = None,
+    ) -> dict[str, Any]:
+        _ = (ctx, kind, port, model_ids, auth_headers)
+        return {"prompt_tokens": 1234.0, "completion_tokens": 56.0}
+
+    def outcome(self, kind: str, port: int) -> str | None:
+        _ = (kind, port)
+        return None
+
+
+async def test_services_payload_json_cache_invalidates_on_metrics_refresh() -> None:
+    """``_refresh_record`` mutates the record in place; serialized bytes refresh."""
+    prober = ServicesProber(targets=(), metrics=_FakeMetrics())
+    try:
+        prober._payload = {
+            "servers": [{"kind": "vllm", "port": 6001, "models": []}],
+            "meta": {"interval": 60.0, "last_scan": None},
+        }
+        first = prober.payload_json()
+        assert b"prompt_tokens" not in first
+        await prober._refresh_record(
+            "vllm",
+            6001,
+            [],
+            session=None,
+            semaphore=asyncio.Semaphore(1),  # type: ignore[arg-type]
+        )
+        second = prober.payload_json()
+        assert second is not first
+        assert b'"prompt_tokens":1234.0' in second
     finally:
         await prober.stop()

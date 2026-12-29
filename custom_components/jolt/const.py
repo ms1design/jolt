@@ -151,7 +151,8 @@ TXT_KEY_TOKEN = "tk"
 # options sanitizer key off this tuple, and ``create_transport`` comma-joins
 # the selection into the ``?sections=`` query of both transports (the agent
 # narrows its snapshot to the named sections; absent option => no param =>
-# the full canonical set). Default = all but ``engines`` (OFF list at
+# the full canonical set, so existing entries keep legacy engine coverage).
+# The options form's default selection is all but ``engines`` (OFF list at
 # section granularity — per-core/EMC are entity-level Ⓓ via the registry).
 CONF_TELEMETRY_SECTIONS = "telemetry_sections"
 TELEMETRY_SECTION_CHOICES: tuple[str, ...] = (

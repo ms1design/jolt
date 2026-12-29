@@ -59,6 +59,7 @@ from .fx import FxRate, FxResolver
 from .images import register_image_routes
 from .litellm import fetch_model_info
 from .litellm_settings import EffectiveLitellm, LitellmSettings, effective_for_entry
+from .sensors_extract import clear_extract_cache
 from .services_coordinator import (
     ServicesCoordinator,
     ServicesSnapshot,
@@ -243,12 +244,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         stamp = coordinator.last_snapshot_monotonic if available else None
         if not available or stamp is None:
             economics.reset_telemetry_baseline()
+            telemetry_changed = False
         else:
-            economics.note_telemetry(data.sections, stamp)
-        if _sync_economics(hass, entry, economics, issue_state):
-            # A price/currency/toggle change re-renders the economics
-            # entities even when the snapshot itself compared equal.
-            coordinator.async_update_listeners()
+            telemetry_changed = economics.note_telemetry(data.sections, stamp)
+        config_changed = _sync_economics(hass, entry, economics, issue_state)
+        if telemetry_changed or config_changed:
+            # A price/currency/toggle change or a new energy/spend integration
+            # re-renders the economics entities even when the snapshot itself
+            # compared equal. Defer one frame: a changed-snapshot refresh or
+            # push fans out synchronously right after the sample hook, and
+            # the sequence check keeps that from double-notifying.
+            seq = coordinator.accepted_seq
+
+            def _notify_if_needed() -> None:
+                if coordinator.last_entity_notify_seq != seq:
+                    coordinator.async_update_listeners()
+
+            hass.loop.call_soon(_notify_if_needed)
 
     entry.async_on_unload(coordinator.async_add_listener(_telemetry_tick))
     entry.async_on_unload(coordinator.async_add_sample_listener(_telemetry_tick))
@@ -257,6 +269,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     # The transport stops with the entry (the SSE transport owns a stream task).
     entry.async_on_unload(transport.stop)
+    entry.async_on_unload(clear_extract_cache)
 
     try:
         await coordinator.async_config_entry_first_refresh()

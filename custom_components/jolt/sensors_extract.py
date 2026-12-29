@@ -11,7 +11,7 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import wraps
-from typing import Any, ParamSpec, TypeVar, cast
+from typing import Any, TypeVar, cast
 
 from .transport import AgentSnapshot
 
@@ -22,7 +22,6 @@ _KB_TO_MIB = 1024.0
 _MIB_TO_GIB = 1024.0
 _GIB = 1024.0**3
 
-_P = ParamSpec("_P")
 _R = TypeVar("_R")
 # Single-entry-per-helper memo keyed on the section mapping's identity.
 # One parsed snapshot reuses the very same section dicts across every
@@ -32,6 +31,22 @@ _R = TypeVar("_R")
 _EXTRACT_CACHE: dict[str, tuple[Mapping[str, Any], Any]] = {}
 
 
+def _clone_result(value: Any) -> Any:  # noqa: ANN401 — recursive container copy
+    """Defensive copy of mutable containers from the memo cache.
+
+    Frozen dataclass records and scalars pass through unchanged; dicts/lists/
+    tuples are rebuilt so a caller mutating an attribute or intermediate
+    container can never poison the cache for later readers.
+    """
+    if isinstance(value, dict):
+        return {key: _clone_result(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_clone_result(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_clone_result(item) for item in value)
+    return value
+
+
 def _memoized(
     func: Callable[[Mapping[str, Any]], _R],
 ) -> Callable[[Mapping[str, Any]], _R]:
@@ -39,12 +54,16 @@ def _memoized(
 
     @wraps(func)
     def wrapper(mapping: Mapping[str, Any]) -> _R:
+        if not mapping:
+            # Callers pass a fresh ``section or {}`` for empty/missing
+            # sections; do not evict the live entry for a different mapping.
+            return func(mapping)
         hit = _EXTRACT_CACHE.get(func.__name__)
         if hit is not None and hit[0] is mapping:
-            return cast("_R", hit[1])
+            return cast("_R", _clone_result(hit[1]))
         value = func(mapping)
         _EXTRACT_CACHE[func.__name__] = (mapping, value)
-        return value
+        return cast("_R", _clone_result(value))
 
     return wrapper
 

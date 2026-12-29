@@ -38,7 +38,7 @@ Jolt uses one Home Assistant config entry per Jetson or DGX Spark host. Connecti
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `telemetry_sections` | All except `engines` | Limit which agent sections feed sensors. Choices: `stats`, `cpu`, `gpu`, `memory`, `temperature`, `power`, `fan`, `health`, `engines`, `disk`, `board`. An empty selection falls back to the default set. |
+| `telemetry_sections` | All except `engines` | Limit which agent sections feed sensors. Choices: `stats`, `cpu`, `gpu`, `memory`, `temperature`, `power`, `fan`, `health`, `engines`, `disk`, `board`. An empty selection falls back to the default set. Entries that never saved this option keep requesting the full canonical set (including `engines`) until the options form is saved. |
 
 ### Controls
 

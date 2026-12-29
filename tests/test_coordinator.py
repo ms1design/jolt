@@ -192,6 +192,38 @@ async def test_identical_snapshot_refresh_skips_entity_listener_fanout(
         unsub_samples()
 
 
+async def test_agent_process_uptime_only_change_does_not_fan_out(
+    hass: HomeAssistant,
+) -> None:
+    """``meta.uptime`` is informational: an otherwise-identical poll snapshot
+    compares equal so ``always_update=False`` suppresses the entity fan-out."""
+    base = _snapshot()
+    entry = _make_entry(hass)
+    transport = StubTransport(base)
+    coordinator = JetsonCoordinator(hass, entry, transport, interval=2.0)
+
+    notifications: list[bool] = []
+    unsub = coordinator.async_add_listener(lambda: notifications.append(True))
+    try:
+        await coordinator.async_refresh()
+        before = len(notifications)
+        transport.snapshot = AgentSnapshot(
+            agent=base.agent,
+            device_id=base.device_id,
+            uptime=base.uptime + 60.0,
+            interval=base.interval,
+            capabilities=dict(base.capabilities),
+            sections={"cpu": {"total": {"user": 12.5}}},
+            errors={},
+        )
+        await coordinator.async_refresh()
+        assert coordinator.data is not None
+        assert coordinator.data.uptime == base.uptime + 60.0
+        assert len(notifications) == before  # no fan-out for uptime-only drift
+    finally:
+        unsub()
+
+
 async def test_availability_flips_after_three_intervals_and_recovers(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:

@@ -83,6 +83,7 @@ def build_parser() -> argparse.ArgumentParser:
         state_dir=None,
         services_interval=None,
         services_probe=None,
+        include_processes=False,
     )
     sub = parser.add_subparsers(dest="command")
 
@@ -92,6 +93,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--interval", type=float, default=DEFAULT_INTERVAL)
     serve.add_argument("--dev", action="store_true", help="dev mode: print the token on start")
     serve.add_argument("--state-dir", type=Path, default=None)
+    serve.add_argument(
+        "--include-processes",
+        action="store_true",
+        help="include the jtop process table in cpu.processes (opt-in; legacy compat)",
+    )
     # The inference probe engine's tunables ride the SAME
     # ``ServicesProber.apply_options`` path the HA options flow drives —
     # one implementation, no second semantics.
@@ -336,6 +342,7 @@ async def _serve(args: argparse.Namespace) -> int:
         port=cast("int", args.port),
         interval=cast("float", args.interval),
         state_dir=_state_dir(args),
+        include_processes=bool(getattr(args, "include_processes", False)),
     )
     # The inference probe engine is always-on in production — the app
     # lifecycle starts/stops it (auto_start), the finally below is the

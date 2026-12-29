@@ -15,6 +15,7 @@ recovers a late provider, survives failing ticks, and stops with the app.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
@@ -274,3 +275,77 @@ async def test_refresh_interval_non_positive_disables_loop(
     app = create_app(config, registry=registry, identity_refresh_interval=0)
     async with TestClient(TestServer(app)):
         assert KEY_REFRESH_TASK not in app
+
+
+class _FakeClock:
+    """Deterministic monotonic clock for status-cache TTL tests."""
+
+    def __init__(self, now: float) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
+async def test_status_cache_ttl_uses_requested_interval_and_epoch() -> None:
+    clock = _FakeClock(100.0)
+    cache = app_module._StatusCache(60.0, clock=clock)
+    calls: list[tuple[str, ...]] = []
+
+    async def build(sections: Sequence[str]) -> dict[str, Any]:
+        calls.append(tuple(sections))
+        return {"sections": list(sections), "n": len(calls)}
+
+    first = await cache.get(["cpu"], 0.5, (0, 0, 0), build)
+    assert await cache.get(["cpu"], 0.5, (0, 0, 0), build) is first
+    assert len(calls) == 1
+
+    # Different requested interval is a distinct cache key.
+    longer = await cache.get(["cpu"], 2.0, (0, 0, 0), build)
+    assert len(calls) == 2
+    assert longer is not first
+
+    # The 0.5 s request expires after min(60, 0.5)*0.95 = 0.475 s, not the
+    # agent config's 57 s; the 2 s entry stays cached.
+    clock.now += 0.48
+    refreshed = await cache.get(["cpu"], 0.5, (0, 0, 0), build)
+    assert len(calls) == 3
+    assert refreshed is not first
+    assert await cache.get(["cpu"], 2.0, (0, 0, 0), build) is longer
+    assert len(calls) == 3
+
+    # Different section set is a distinct key.
+    await cache.get(["gpu"], 0.5, (0, 0, 0), build)
+    assert len(calls) == 4
+    # An epoch bump (capabilities / identity / GPU ceiling) invalidates.
+    await cache.get(["cpu"], 0.5, (1, 0, 0), build)
+    assert len(calls) == 5
+    await cache.get(["cpu"], 2.0, (0, 0, 1), build)
+    assert len(calls) == 6
+
+
+async def test_status_cache_single_flight_per_key_never_blocks_other_keys() -> None:
+    cache = app_module._StatusCache(60.0, clock=lambda: 0.0)
+    release = asyncio.Event()
+    started = asyncio.Event()
+    slow_calls: list[tuple[str, ...]] = []
+
+    async def slow_build(sections: Sequence[str]) -> dict[str, Any]:
+        slow_calls.append(tuple(sections))
+        started.set()
+        await release.wait()
+        return {"ok": list(sections)}
+
+    async def fast_build(sections: Sequence[str]) -> dict[str, Any]:
+        return {"fast": list(sections)}
+
+    first = asyncio.create_task(cache.get(["cpu"], 0.5, (0, 0, 0), slow_build))
+    await started.wait()
+    second = asyncio.create_task(cache.get(["cpu"], 0.5, (0, 0, 0), slow_build))
+    # A different key builds immediately while the slow key is in flight.
+    assert await asyncio.wait_for(cache.get(["gpu"], 0.5, (0, 0, 0), fast_build), timeout=1.0) == {
+        "fast": ["gpu"]
+    }
+    release.set()
+    assert await first == await second == {"ok": ["cpu"]}
+    assert slow_calls == [("cpu",)]  # same-key callers shared one build

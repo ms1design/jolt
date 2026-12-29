@@ -476,7 +476,14 @@ def _resolve_services(
     tokens_provider: Callable[[], list[str]] | None,
 ) -> _Services:
     """Fill the injectable seams with their production defaults."""
-    registry = registry if registry is not None else default_registry(interval=config.interval)
+    registry = (
+        registry
+        if registry is not None
+        else default_registry(
+            interval=config.interval,
+            include_processes=bool(getattr(config, "include_processes", False)),
+        )
+    )
     identity = identity if identity is not None else _default_identity(registry, config.state_dir)
     resolve_tokens: Callable[[], list[str]] = (
         tokens_provider if tokens_provider is not None else (lambda: load_tokens(config.state_dir))
@@ -498,6 +505,72 @@ def _resolve_services(
     )
 
 
+class _StatusCache:
+    """TTL + epoch-aware single-flight cache for SSE status payloads.
+
+    Keys include the requested section list, the requested interval and the
+    current state epoch (capability / identity / GPU-ceiling revisions), so
+    a client's faster cadence or a control change can never be served a
+    stale cached payload. Concurrent builders for the same key share one
+    task; different keys never wait on each other.
+    """
+
+    def __init__(
+        self,
+        config_interval: float,
+        *,
+        clock: Callable[[], float] | None = None,
+    ) -> None:
+        self._config_interval = float(config_interval)
+        self._clock: Callable[[], float] = clock if clock is not None else time.monotonic
+        self._entries: dict[
+            tuple[tuple[str, ...], float, tuple[int, int, int]],
+            tuple[float, float, dict[str, Any]],
+        ] = {}
+        self._inflight: dict[
+            tuple[tuple[str, ...], float, tuple[int, int, int]],
+            asyncio.Task[dict[str, Any]],
+        ] = {}
+
+    def _ttl(self, interval: float) -> float:
+        return max(0.05, min(self._config_interval, float(interval)) * 0.95)
+
+    def _prune(self, now: float) -> None:
+        for key, (built_at, ttl, _payload) in list(self._entries.items()):
+            if now - built_at >= ttl:
+                self._entries.pop(key, None)
+
+    async def get(
+        self,
+        sections: Sequence[str],
+        interval: float,
+        epoch: tuple[int, int, int],
+        build: Callable[[Sequence[str]], Awaitable[dict[str, Any]]],
+    ) -> dict[str, Any]:
+        key = (tuple(sections), float(interval), epoch)
+        now = self._clock()
+        self._prune(now)
+        cached = self._entries.get(key)
+        if cached is not None and now - cached[0] < cached[1]:
+            return cached[2]
+        task = self._inflight.get(key)
+        if task is None or task.done():
+            ttl = self._ttl(interval)
+
+            async def _router() -> dict[str, Any]:
+                try:
+                    payload = await build(sections)
+                    self._entries[key] = (self._clock(), ttl, payload)
+                    return payload
+                finally:
+                    if self._inflight.get(key) is asyncio.current_task():
+                        self._inflight.pop(key, None)
+
+            task = asyncio.create_task(_router(), name="jolt-status-build")
+            self._inflight[key] = task
+        return await asyncio.shield(task)
+
+
 def _wire_events(app: web.Application, deps: _Services) -> None:
     """The SSE event stream: broker, routes and the services-change hook.
 
@@ -507,32 +580,27 @@ def _wire_events(app: web.Application, deps: _Services) -> None:
     broker = EventBroker()
     app[KEY_EVENTS] = broker
 
-    # One shared assembly per tick per requested section set: concurrent SSE
-    # clients asking for the same sections share a single registry snapshot
-    # (and provider read) within the sampling interval instead of each one
-    # re-reading the device in its own connection loop.
-    status_cache: dict[tuple[str, ...], tuple[float, dict[str, Any]]] = {}
-    status_lock = asyncio.Lock()
-    status_ttl = max(0.05, app[KEY_CONFIG].interval * 0.95)
+    # One shared assembly per (sections, requested interval, state epoch):
+    # concurrent SSE clients asking for the same stream share a single
+    # registry snapshot (and provider read) instead of each one re-reading
+    # the device in its own connection loop. Per-key single-flight tasks keep
+    # unrelated section sets from blocking each other on a slow read; an
+    # epoch change (capabilities / identity / GPU ceiling revision)
+    # invalidates the cache immediately.
+    status_cache = _StatusCache(float(app[KEY_CONFIG].interval))
 
-    async def _events_status(sections: Sequence[str]) -> dict[str, Any]:
-        key = tuple(sections)
-        async with status_lock:
-            now = time.monotonic()
-            cached = status_cache.get(key)
-            if cached is not None and now - cached[0] < status_ttl:
-                return cached[1]
-            payload = await build_status_payload(app, sections)
-            status_cache[key] = (time.monotonic(), payload)
-            # Drop expired entries so changing section selections cannot grow
-            # the cache unbounded.
-            for stale_key in [
-                k
-                for k, (built_at, _payload) in status_cache.items()
-                if now - built_at >= status_ttl
-            ]:
-                status_cache.pop(stale_key, None)
-            return payload
+    def _status_epoch() -> tuple[int, int, int]:
+        return (
+            int(getattr(app[KEY_REGISTRY], "capabilities_rev", 0)),
+            int(getattr(app[KEY_IDENTITY], "rev", 0)),
+            int(getattr(app[KEY_CONTROL], "gpu_clock_rev", 0)),
+        )
+
+    async def _events_status(sections: Sequence[str], interval: float) -> dict[str, Any]:
+        async def _build(selected: Sequence[str]) -> dict[str, Any]:
+            return await build_status_payload(app, selected)
+
+        return await status_cache.get(sections, interval, _status_epoch(), _build)
 
     register_events_routes(
         app,
@@ -691,7 +759,10 @@ async def serve_agent(
     ``auto_start`` instance; the app lifecycle owns its stop).
     """
     configure_logging()
-    registry = default_registry(interval=config.interval)
+    registry = default_registry(
+        interval=config.interval,
+        include_processes=bool(getattr(config, "include_processes", False)),
+    )
     identity = _default_identity(registry, config.state_dir)
     app = create_app(config, registry=registry, identity=identity, services=services)
     runner = web.AppRunner(app)

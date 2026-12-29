@@ -28,7 +28,6 @@ from custom_components.jolt.const import (
     CONF_MODE,
     CONF_STREAM_INTERVAL,
     CONF_TELEMETRY_SECTIONS,
-    DEFAULT_TELEMETRY_SECTIONS,
     DOMAIN,
     MODE_POLL,
     MODE_SSE,
@@ -47,17 +46,46 @@ from tests.helpers import DEVICE_ID, ENTRY_DATA, TOKEN, valid_status_payload
 _LOGGER_NAME = "custom_components.jolt.transport_sse"
 
 
-def delta_status_frame(patch: dict[str, Any], *, event_id: int | None = None) -> bytes:
-    """One ``event: status`` frame carrying an opt-in delta node."""
+def delta_status_frame(
+    patch: dict[str, Any],
+    *,
+    event_id: int | None = None,
+    epoch: str | None = "epoch-1",
+    base: int | None = 1,
+    seq: int | None = 2,
+) -> bytes:
+    """One ``event: status`` delta frame (metadata optional for legacy)."""
     prefix = f"id: {event_id}\n" if event_id is not None else ""
-    body = json.dumps({"__delta__": patch})
-    return f"{prefix}event: status\ndata: {body}\n\n".encode()
+    body: dict[str, Any] = {"__delta__": patch}
+    if epoch is not None:
+        body["__epoch__"] = epoch
+    if base is not None:
+        body["__base__"] = base
+    if seq is not None:
+        body["__seq__"] = seq
+    return f"{prefix}event: status\ndata: {json.dumps(body)}\n\n".encode()
 
 
 def status_frame(seq: float, *, event_id: int | None = None) -> bytes:
-    """One ``event: status`` frame carrying a full snapshot."""
+    """One ``event: status`` frame carrying a full legacy snapshot."""
     payload = valid_status_payload()
     payload["meta"]["uptime"] = seq
+    prefix = f"id: {event_id}\n" if event_id is not None else ""
+    return f"{prefix}event: status\ndata: {json.dumps(payload)}\n\n".encode()
+
+
+def keyframe_status_frame(
+    uptime: float,
+    *,
+    frame_seq: int,
+    epoch: str = "epoch-1",
+    event_id: int | None = None,
+) -> bytes:
+    """One full keyframe carrying the delta-stream epoch/seq metadata."""
+    payload = valid_status_payload()
+    payload["meta"]["uptime"] = uptime
+    payload["__epoch__"] = epoch
+    payload["__seq__"] = frame_seq
     prefix = f"id: {event_id}\n" if event_id is not None else ""
     return f"{prefix}event: status\ndata: {json.dumps(payload)}\n\n".encode()
 
@@ -73,6 +101,9 @@ class FakeAgentServer:
 
     def __init__(self) -> None:
         self.frames: list[bytes] = []
+        # Optional per-connection scripts (connection 1, connection 2, ...);
+        # when exhausted, ``frames`` is used.
+        self.connection_frames: list[list[bytes]] = []
         self.hold_open = False  # keep the stream open after the frames
         self.events_status = 200  # non-200 -> served instead of a stream
         self.frame_delay = 0.0
@@ -106,7 +137,13 @@ class FakeAgentServer:
         resp = web.StreamResponse()
         resp.content_type = "text/event-stream"
         await resp.prepare(request)
-        for frame in self.frames:
+        connection_idx = self.event_connections - 1
+        frames = (
+            self.connection_frames[connection_idx]
+            if connection_idx < len(self.connection_frames)
+            else self.frames
+        )
+        for frame in frames:
             await resp.write(frame)
             if self.frame_delay:
                 await asyncio.sleep(self.frame_delay)
@@ -435,7 +472,7 @@ async def test_last_event_id_sent_on_reconnect(
     transport = make_sse(coordinator=coordinator)
 
     await transport.start()
-    await wait_for(lambda: agent_server.event_connections >= 2)
+    await wait_for(lambda: agent_server.event_connections >= 2, 15.0)
 
     assert agent_server.event_id_headers[:2] == [None, "7"]
     assert transport.reconnect_count == 1
@@ -707,16 +744,13 @@ def test_resolve_interval_mode_aware(options: dict[str, Any], expected: float) -
     assert resolve_interval(options) == expected
 
 
-_DEFAULT_SECTIONS_QUERY = ",".join(DEFAULT_TELEMETRY_SECTIONS)
-
-
 @pytest.mark.parametrize(
     ("options", "expected_section"),
     [
         ({CONF_TELEMETRY_SECTIONS: ["cpu", "health"]}, "cpu,health"),
-        # absent option -> narrowed wire default (all canonical except engines)
-        ({}, _DEFAULT_SECTIONS_QUERY),
-        ({CONF_TELEMETRY_SECTIONS: []}, _DEFAULT_SECTIONS_QUERY),
+        # absent option -> no sections param => agent serves legacy full set
+        ({}, None),
+        ({CONF_TELEMETRY_SECTIONS: []}, None),
         ({CONF_MODE: MODE_POLL, CONF_TELEMETRY_SECTIONS: ["gpu"]}, "gpu"),
     ],
 )
@@ -849,8 +883,8 @@ async def test_delta_status_frames_merge_onto_last_full_payload(
     }
     agent_server.frames = [
         HELLO_FRAME,
-        status_frame(1.0, event_id=1),
-        delta_status_frame(patch, event_id=2),
+        keyframe_status_frame(1.0, frame_seq=1, epoch="e1", event_id=1),
+        delta_status_frame(patch, event_id=2, epoch="e1", base=1, seq=2),
     ]
     coordinator = MagicMock()
     transport = make_sse(stream_interval=0.5, coordinator=coordinator)
@@ -860,5 +894,121 @@ async def test_delta_status_frames_merge_onto_last_full_payload(
         snapshot = coordinator.async_set_updated_data.call_args_list[-1].args[0]
         assert snapshot.uptime == 99.0
         assert snapshot.sections["cpu"] == {"total": {"user": 37.5}}
+        assert transport._payload_seq == 2  # noqa: SLF001 — seq advanced
+        assert transport._payload_epoch == "e1"  # noqa: SLF001
+        assert "__seq__" not in (transport._last_payload or {})  # noqa: SLF001
+    finally:
+        await transport.stop()
+
+
+async def test_legacy_delta_without_metadata_still_merges(
+    agent_server: FakeAgentServer,
+    make_sse: Callable[..., SSETransport],
+) -> None:
+    """Backward compat: a metadata-less legacy full+delta pair merges."""
+    patch = {
+        "t": "d",
+        "s": {"meta": {"t": "d", "s": {"uptime": {"t": "v", "v": 42.0}}}},
+    }
+    agent_server.frames = [
+        HELLO_FRAME,
+        status_frame(1.0, event_id=1),
+        delta_status_frame(patch, event_id=2, epoch=None, base=None, seq=None),
+    ]
+    agent_server.hold_open = True
+    coordinator = MagicMock()
+    transport = make_sse(stream_interval=0.5, coordinator=coordinator)
+    await transport.start()
+    try:
+        await wait_for(lambda: coordinator.async_set_updated_data.call_count >= 2, 5.0)
+        snapshot = coordinator.async_set_updated_data.call_args_list[-1].args[0]
+        assert snapshot.uptime == 42.0
+        assert agent_server.event_connections == 1
+        assert transport.malformed_frames == 0
+    finally:
+        await transport.stop()
+
+
+@pytest.mark.parametrize(
+    ("bad_delta", "label"),
+    [
+        (
+            lambda: delta_status_frame(
+                {
+                    "t": "d",
+                    "s": {"meta": {"t": "d", "s": {"uptime": {"t": "v", "v": 5.0}}}},
+                },
+                event_id=2,
+                epoch="e1",
+                base=99,
+                seq=2,
+            ),
+            "base-mismatch",
+        ),
+        (
+            lambda: delta_status_frame(
+                {"t": "bogus"}, event_id=2, epoch="e1", base=1, seq=2
+            ),
+            "malformed-node",
+        ),
+        (
+            lambda: delta_status_frame(
+                {
+                    "t": "d",
+                    "s": {"meta": {"t": "d", "s": {"uptime": {"t": "v", "v": "bad"}}}},
+                },
+                event_id=2,
+                epoch="e1",
+                base=1,
+                seq=2,
+            ),
+            "parse-failure",
+        ),
+        (
+            lambda: delta_status_frame(
+                {
+                    "t": "d",
+                    "s": {"meta": {"t": "d", "s": {"uptime": {"t": "v", "v": 5.0}}}},
+                },
+                event_id=2,
+                epoch=None,
+                base=None,
+                seq=None,
+            ),
+            "missing-metadata",
+        ),
+    ],
+)
+async def test_bad_delta_forces_reconnect_and_full_keyframe_heals(
+    agent_server: FakeAgentServer,
+    make_sse: Callable[..., SSETransport],
+    monkeypatch: pytest.MonkeyPatch,
+    bad_delta: Callable[[], bytes],
+    label: str,
+) -> None:
+    """A bad delta must reset the base and reconnect; the next keyframe heals."""
+    monkeypatch.setattr(transport_sse, "_RECONNECT_BASE_SECONDS", 0.01)
+    agent_server.connection_frames = [
+        [
+            HELLO_FRAME,
+            keyframe_status_frame(1.0, frame_seq=1, epoch="e1", event_id=1),
+            bad_delta(),
+        ],
+        [
+            HELLO_FRAME,
+            keyframe_status_frame(7.0, frame_seq=1, epoch="e2", event_id=10),
+        ],
+    ]
+    agent_server.hold_open = True
+    coordinator = MagicMock()
+    transport = make_sse(stream_interval=0.5, coordinator=coordinator)
+    try:
+        await transport.start()
+        await wait_for(lambda: agent_server.event_connections >= 2, 10.0)
+        await wait_for(lambda: coordinator.async_set_updated_data.call_count >= 2, 10.0)
+        snapshot = coordinator.async_set_updated_data.call_args_list[-1].args[0]
+        assert snapshot.uptime == 7.0, label
+        assert transport.malformed_frames >= 1
+        assert transport.reconnect_count >= 1
     finally:
         await transport.stop()

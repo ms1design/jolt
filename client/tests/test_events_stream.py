@@ -24,7 +24,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from aiohttp import web
@@ -34,6 +34,7 @@ from conftest import api_get, write_token_file
 from jolt_agent import __version__, events
 from jolt_agent.app import create_app
 from jolt_agent.config import AgentConfig
+from jolt_agent.control import ControlService
 from jolt_agent.identity import IdentityResolver
 from jolt_agent.providers import STUB_IDENTITY, ProviderRegistry, StubProvider
 from jolt_agent.providers.base import DEFAULT_SECTIONS
@@ -62,12 +63,18 @@ def make_app(
     *,
     registry: ProviderRegistry | None = None,
     identity: IdentityResolver | None = None,
+    control: object | None = None,
     services: ServicesProber | None = None,
     upgrade: UpgradeManager | None = None,
 ) -> web.Application:
     write_token_file(config.state_dir, token)
     return create_app(
-        config, registry=registry, identity=identity, services=services, upgrade=upgrade
+        config,
+        registry=registry,
+        identity=identity,
+        control=cast("ControlService | None", control),
+        services=services,
+        upgrade=upgrade,
     )
 
 
@@ -185,6 +192,31 @@ class FlippingCapabilitiesProvider(StubProvider):
         self.probe_calls += 1
         controls: list[str] = [] if self.probe_calls == 1 else ["fan"]
         return {"providers": [self.name], "controls": controls, "nvpmodel_models": []}
+
+
+class MutableControl:
+    """Minimal control service whose GPU-ceiling mirror can change on demand."""
+
+    def __init__(self) -> None:
+        self.mhz: int | None = 1020
+        self.rev = 0
+
+    @property
+    def gpu_clock_rev(self) -> int:
+        return self.rev
+
+    async def gpu_clock_mhz(self) -> int | None:
+        return self.mhz
+
+    def set_mhz(self, mhz: int | None) -> None:
+        self.mhz = mhz
+        self.rev += 1
+
+    async def apply_jetson_clocks_boot(self) -> bool:
+        return False
+
+    async def apply_gpu_clock_boot(self) -> bool:
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -630,12 +662,71 @@ async def test_gzip_stream_negotiation_decompresses_transparently(
     async with TestClient(TestServer(app)) as client:
         async with open_stream(client, token, headers={"Accept-Encoding": "gzip"}) as gz:
             assert gz.headers.get("Content-Encoding") == "gzip"
+            assert gz.headers.get("Vary") == "Accept-Encoding"
             assert (await read_frame(gz)).event == "hello"
             assert (await read_event(gz, "status")).event == "status"
         async with open_stream(client, token, headers={"Accept-Encoding": "identity"}) as plain:
             assert plain.headers.get("Content-Encoding") is None
+            assert plain.headers.get("Vary") == "Accept-Encoding"
             assert (await read_frame(plain)).event == "hello"
             assert (await read_event(plain, "status")).event == "status"
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("gzip", True),
+        ("gzip;q=0", False),
+        ("gzip; q=0.0", False),
+        ("gzip;q=0.5", True),
+        ("*;q=0.5", True),
+        ("*;q=0", False),
+        ("gzip;q=0, *;q=1", False),
+        ("br, *;q=0.5", True),
+        ("identity", False),
+        ("gzip;q=notanumber", False),
+    ],
+)
+def test_accepts_gzip_parses_qvalues(header: str, expected: bool) -> None:
+    assert events._accepts_gzip(header) is expected
+
+
+async def test_gzip_q0_stream_is_not_compressed(
+    config: AgentConfig, token: str, registry: ProviderRegistry
+) -> None:
+    app = make_app(config, token, registry=registry)
+    async with (
+        TestClient(TestServer(app)) as client,
+        open_stream(client, token, headers={"Accept-Encoding": "gzip;q=0"}) as plain,
+    ):
+        assert plain.headers.get("Content-Encoding") is None
+        assert plain.headers.get("Vary") == "Accept-Encoding"
+        assert (await read_frame(plain)).event == "hello"
+
+
+async def test_gzip_delta_stream_roundtrips(
+    state_dir: Path, token: str, registry: ProviderRegistry
+) -> None:
+    config = AgentConfig(state_dir=state_dir, interval=0.5)
+    app = make_app(config, token, registry=registry)
+    async with (
+        TestClient(TestServer(app)) as client,
+        open_stream(
+            client,
+            token,
+            query="interval=0.5&delta=1",
+            headers={"Accept-Encoding": "gzip"},
+        ) as response,
+    ):
+        assert response.headers.get("Content-Encoding") == "gzip"
+        assert (await read_frame(response)).event == "hello"
+        first = await read_event(response, "status")
+        second = await read_event(response, "status")
+    assert "sections" in first.data
+    assert "__seq__" in first.data and "__epoch__" in first.data
+    assert "__delta__" in second.data
+    assert second.data["__base__"] == first.data["__seq__"]
+    assert second.data["__epoch__"] == first.data["__epoch__"]
 
 
 def test_delta_envelope_diff_nodes_roundtrip_shape() -> None:
@@ -677,10 +768,38 @@ async def test_delta_stream_sends_full_first_then_delta_frames(
         first = await read_event(response, "status")
         second = await read_event(response, "status")
     assert "sections" in first.data  # full payload on the first frame
+    assert first.data["__seq__"] == 1
+    assert first.data["__epoch__"]
     assert "__delta__" in second.data
+    assert second.data["__base__"] == 1
+    assert second.data["__seq__"] == 2
+    assert second.data["__epoch__"] == first.data["__epoch__"]
     node = second.data["__delta__"]
     assert node["t"] == "d"
     assert "s" in node and "r" in node
+
+
+async def test_delta_stream_periodic_keyframe_resets_base(
+    state_dir: Path,
+    token: str,
+    registry: ProviderRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(events, "DELTA_KEYFRAME_EVERY", 2)
+    config = AgentConfig(state_dir=state_dir, interval=0.5)
+    app = make_app(config, token, registry=registry)
+    async with (
+        TestClient(TestServer(app)) as client,
+        open_stream(client, token, query="interval=0.5&delta=1") as response,
+    ):
+        assert (await read_frame(response)).event == "hello"
+        frames = [await read_event(response, "status") for _ in range(4)]
+    assert "sections" in frames[0].data and frames[0].data["__seq__"] == 1
+    assert "__delta__" in frames[1].data and frames[1].data["__base__"] == 1
+    assert "sections" in frames[2].data and frames[2].data["__seq__"] == 3
+    assert "__delta__" in frames[3].data and frames[3].data["__base__"] == 3
+    assert frames[2].data["__epoch__"] == frames[0].data["__epoch__"]
+    assert frames[3].data["__epoch__"] == frames[0].data["__epoch__"]
 
 
 async def test_stream_sections_query_narrows_status_frames(
@@ -701,3 +820,57 @@ async def test_stream_sections_query_narrows_status_frames(
         await read_event(response, "status")
     assert set(frame.data["sections"]) == {"cpu", "health"}
     assert frame.data["errors"] == {}
+
+
+async def test_status_cache_invalidates_on_control_revision(
+    state_dir: Path, token: str, registry: ProviderRegistry
+) -> None:
+    """A GPU-ceiling revision must bypass a still-valid 57 s cache entry."""
+    config = AgentConfig(state_dir=state_dir, interval=60)
+    control = MutableControl()
+    app = make_app(config, token, registry=registry, control=control)
+    async with TestClient(TestServer(app)) as client:
+        async with open_stream(client, token, query="interval=60") as first:
+            assert (await read_frame(first)).event == "hello"
+            first_status = await read_event(first, "status")
+            assert first_status.data["sections"]["stats"]["gpu_clock_mhz"] == 1020
+            control.set_mhz(920)
+            async with open_stream(client, token, query="interval=60") as second:
+                assert (await read_frame(second)).event == "hello"
+                second_status = await read_event(second, "status")
+        assert second_status.data["sections"]["stats"]["gpu_clock_mhz"] == 920
+
+
+async def test_status_cache_invalidates_on_capability_revision(state_dir: Path, token: str) -> None:
+    provider = FlippingCapabilitiesProvider("stub-jtop")
+    registry = ProviderRegistry([provider])
+    config = AgentConfig(state_dir=state_dir, interval=60)
+    app = make_app(config, token, registry=registry)
+    async with TestClient(TestServer(app)) as client:
+        async with open_stream(client, token, query="interval=60") as first:
+            assert (await read_frame(first)).event == "hello"
+            first_status = await read_event(first, "status")
+            assert first_status.data["meta"]["capabilities"]["controls"] == []
+            await registry.probe()  # controls flip to ["fan"], rev bumps
+            async with open_stream(client, token, query="interval=60") as second:
+                assert (await read_frame(second)).event == "hello"
+                second_status = await read_event(second, "status")
+        assert second_status.data["meta"]["capabilities"]["controls"] == ["fan"]
+
+
+async def test_status_cache_ttl_follows_requested_interval_not_config(
+    state_dir: Path, token: str
+) -> None:
+    """Config interval 60 s + stream interval 0.5 s must refresh every tick."""
+    provider = CountingSnapshotProvider("stub-jtop")
+    registry = ProviderRegistry([provider])
+    config = AgentConfig(state_dir=state_dir, interval=60)
+    app = make_app(config, token, registry=registry)
+    async with (
+        TestClient(TestServer(app)) as client,
+        open_stream(client, token, query="interval=0.5") as response,
+    ):
+        assert (await read_frame(response)).event == "hello"
+        assert (await read_event(response, "status")).event == "status"
+        assert (await read_event(response, "status")).event == "status"
+    assert provider.snapshot_calls >= 2

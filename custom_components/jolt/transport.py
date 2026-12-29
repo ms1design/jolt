@@ -17,7 +17,7 @@ import logging
 import math
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -98,7 +98,10 @@ class AgentSnapshot:
 
     agent: str
     device_id: str
-    uptime: float
+    # Agent-process uptime is informational only (the uptime sensor reads the
+    # board uptime from ``stats``); excluding it from equality lets an
+    # otherwise-identical poll snapshot suppress the entity listener fan-out.
+    uptime: float = field(compare=False)
     interval: float
     capabilities: dict[str, Any]
     sections: dict[str, dict[str, Any] | None]
@@ -235,36 +238,26 @@ def create_transport(
     ``mode: poll`` -> ``PollTransport`` (pull; the coordinator timer drives
     it); the default and ``mode: sse`` -> ``SSETransport`` (push stream,
     interval from ``resolve_interval``). Both carry the ``?sections=``
-    narrowing from ``CONF_TELEMETRY_SECTIONS`` (absent/empty option => the
-    narrowed default set, all canonical sections except ``engines``).
-    ``options_refresh`` runs on SSE
-    ``hello``/``notice`` so stored services options are re-pushed after a
-    restart/reconnect. Imports stay lazy to keep the transport modules
-    acyclic.
+    narrowing from ``CONF_TELEMETRY_SECTIONS`` (absent/empty option => no
+    ``sections`` parameter, so the agent serves its legacy full canonical
+    set — existing entries keep their engine sensors). ``options_refresh``
+    runs on SSE ``hello``/``notice`` so stored services options are re-pushed
+    after a restart/reconnect. Imports stay lazy to keep the transport
+    modules acyclic.
 
     """
-    from .const import (
-        CONF_MODE,
-        CONF_TELEMETRY_SECTIONS,
-        DEFAULT_MODE,
-        DEFAULT_TELEMETRY_SECTIONS,
-        MODE_POLL,
-    )
+    from .const import CONF_MODE, CONF_TELEMETRY_SECTIONS, DEFAULT_MODE, MODE_POLL
     from .coordinator import resolve_interval
     from .transport_poll import PollTransport
     from .transport_sse import SSETransport
 
     raw = entry.options.get(CONF_TELEMETRY_SECTIONS)
-    selected = [
+    sections = ",".join(
         name.strip() for name in (raw or ()) if isinstance(name, str) and name.strip()
-    ]
-    # The wire default is the narrowed set (all canonical sections except
-    # ``engines``): an absent/empty option no longer asks the agent for the
-    # full canonical set, so idle streaming skips the unused engines block.
-    sections = ",".join(selected or DEFAULT_TELEMETRY_SECTIONS)
+    )
 
     if entry.options.get(CONF_MODE, DEFAULT_MODE) == MODE_POLL:
-        return PollTransport(api=api, reauth=reauth, sections=sections)
+        return PollTransport(api=api, reauth=reauth, sections=sections or None)
     return SSETransport(
         api=api,
         reauth=reauth,
@@ -275,5 +268,5 @@ def create_transport(
         stream_interval=resolve_interval(entry.options),
         identity_refresh=identity_refresh,
         options_refresh=options_refresh,
-        sections=sections,
+        sections=sections or None,
     )

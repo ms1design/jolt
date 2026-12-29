@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import os
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
@@ -2228,3 +2229,111 @@ async def test_gpu_clock_mhz_serves_from_memory_mirror(
     state_path.unlink()
     assert await service.gpu_clock_mhz() is None
     assert calls == 2
+
+
+async def test_gpu_clock_rev_bumps_only_when_applied_changes(
+    state_dir: Path, tmp_path: Path
+) -> None:
+    devfreq = build_gpu_devfreq_tree(tmp_path, {"170000000.gpu": [306, 918, 1020, 1122, 1300]})
+    service = await build_service(
+        state_dir, ORIN_GPU_CLOCK_CAPS, FakeExecutor(), devfreq_dir=devfreq
+    )
+    assert service.gpu_clock_rev == 0
+    await service.execute("gpu_clock", {"mhz": 1100})  # snaps to 1020
+    assert service.gpu_clock_rev == 1
+    rev = service.gpu_clock_rev
+    await service.execute("gpu_clock", {"mhz": 1100})  # same applied value
+    assert service.gpu_clock_rev == rev
+    await service.execute("gpu_clock", {"mhz": 918})
+    assert service.gpu_clock_rev == rev + 1
+    await service.execute("gpu_clock", {"mhz": None})
+    assert service.gpu_clock_rev == rev + 2
+
+
+async def test_gpu_clock_mirror_detects_same_size_same_mtime_rewrite(
+    state_dir: Path, tmp_path: Path
+) -> None:
+    """Token includes inode/ctime: same-size, mtime-restored external edit."""
+    devfreq = build_gpu_devfreq_tree(tmp_path, {"170000000.gpu": [306, 918, 1020, 1122, 1300]})
+    service = await build_service(
+        state_dir, ORIN_GPU_CLOCK_CAPS, FakeExecutor(), devfreq_dir=devfreq
+    )
+    await service.execute("gpu_clock", {"mhz": 918})
+    assert await service.gpu_clock_mhz() == 918
+
+    state_path = state_dir / "gpu_clock.json"
+    stat_before = state_path.stat()
+    token_before = service._gpu_clock_state_token()
+    text = state_path.read_text(encoding="utf-8")
+    assert '"applied_mhz": 918' in text
+    rewritten = text.replace('"applied_mhz": 918', '"applied_mhz": 920')
+    assert len(rewritten.encode()) == len(text.encode())
+    state_path.write_text(rewritten, encoding="utf-8")
+    os.utime(state_path, ns=(stat_before.st_atime_ns, stat_before.st_mtime_ns))
+
+    token_after = service._gpu_clock_state_token()
+    assert token_after != token_before
+    assert token_after is not None and token_before is not None
+    assert token_after[1] == token_before[1]  # mtime preserved
+    assert token_after[3] == token_before[3]  # same size
+    assert await service.gpu_clock_mhz() == 920
+
+
+async def test_gpu_clock_mirror_retries_interleaved_external_write(
+    state_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A writer racing between read and stat must not cache stale content."""
+    devfreq = build_gpu_devfreq_tree(tmp_path, {"170000000.gpu": [306, 918, 1020, 1122, 1300]})
+    service = await build_service(
+        state_dir, ORIN_GPU_CLOCK_CAPS, FakeExecutor(), devfreq_dir=devfreq
+    )
+    await service.execute("gpu_clock", {"mhz": 918})
+    assert await service.gpu_clock_mhz() == 918
+
+    state_path = state_dir / "gpu_clock.json"
+    text = state_path.read_text(encoding="utf-8")
+    external = text.replace('"applied_mhz": 918', '"applied_mhz": 920')
+    original = service._read_state_raw
+    calls = 0
+
+    async def racing_read(path: Path) -> dict[str, Any]:
+        nonlocal calls
+        data = await original(path)
+        calls += 1
+        if calls == 1:
+            state_path.write_text(external, encoding="utf-8")
+        return data
+
+    monkeypatch.setattr(service, "_read_state_raw", racing_read)
+    service._gpu_clock_loaded = False
+    assert await service.gpu_clock_mhz() == 920
+    assert calls == 2
+
+
+async def test_gpu_clock_write_readback_adopts_racing_external_state(
+    state_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Write read-back keeps the mirror equal to actual disk state."""
+    devfreq = build_gpu_devfreq_tree(tmp_path, {"170000000.gpu": [306, 918, 1020, 1122, 1300]})
+    service = await build_service(
+        state_dir, ORIN_GPU_CLOCK_CAPS, FakeExecutor(), devfreq_dir=devfreq
+    )
+    state_path = state_dir / "gpu_clock.json"
+    real_write = control_module.atomic_write_text
+    external = (
+        json.dumps(
+            {"mhz": 918, "applied_mhz": 920, "default_mhz": 1300},
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n"
+    )
+
+    def racing_write(path: str | Path, content: str, *, encoding: str = "utf-8") -> None:
+        real_write(path, content, encoding=encoding)
+        if Path(path) == state_path:
+            real_write(path, external, encoding=encoding)
+
+    monkeypatch.setattr(control_module, "atomic_write_text", racing_write)
+    await service.execute("gpu_clock", {"mhz": 918})
+    assert await service.gpu_clock_mhz() == 920

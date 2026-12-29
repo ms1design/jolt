@@ -116,3 +116,67 @@ async def test_three_provider_chain_stub_covers_what_real_providers_cannot() -> 
     # identity hardware lands on its canonical key.
     assert data["board"]["model"] == "NVIDIA DGX Spark"  # spark identity (DMI)
     assert all(value is not None for value in data.values())  # null-free payload
+
+
+class _MalformedSnapshotProvider(StubProvider):
+    """Provider returning a non-dict snapshot (violates the protocol)."""
+
+    async def snapshot(self, _sections: Sequence[str]) -> dict[str, Any]:
+        return None  # type: ignore[return-value]
+
+
+class _MalformedDetailedProvider(StubProvider):
+    """Provider returning a malformed snapshot_detailed pair."""
+
+    async def snapshot_detailed(
+        self, _sections: Sequence[str]
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        return None, None  # type: ignore[return-value]
+
+
+class _BadDetailedErrorsProvider(StubProvider):
+    """snapshot_detailed with a non-dict error value for one section."""
+
+    async def snapshot_detailed(
+        self, _sections: Sequence[str]
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        return {}, {"cpu": "not-a-problem"}
+
+
+async def test_registry_never_raises_on_malformed_snapshot_return() -> None:
+    registry = ProviderRegistry([_MalformedSnapshotProvider("bad")])
+    data, errors = await registry.snapshot(["cpu", "gpu"])
+    assert data == {"cpu": None, "gpu": None}
+    assert set(errors) == {"cpu", "gpu"}
+    assert all(err["code"] == "internal_error" for err in errors.values())
+
+
+async def test_registry_never_raises_on_malformed_detailed_return() -> None:
+    registry = ProviderRegistry([_MalformedDetailedProvider("bad")])
+    data, errors = await registry.snapshot(["cpu"])
+    assert data == {"cpu": None}
+    assert errors["cpu"]["code"] == "internal_error"
+
+
+async def test_registry_sanitizes_non_dict_detailed_error() -> None:
+    registry = ProviderRegistry([_BadDetailedErrorsProvider("bad")])
+    data, errors = await registry.snapshot(["cpu"])
+    assert data == {"cpu": None}
+    assert errors["cpu"] == {
+        "code": "internal_error",
+        "message": "provider failure",
+        "retryable": True,
+    }
+
+
+async def test_registry_single_section_fallback_handles_malformed_return() -> None:
+    class _RaisesThenMalformed(StubProvider):
+        async def snapshot(self, sections: Sequence[str]) -> dict[str, Any]:
+            if len(sections) > 1:
+                raise RuntimeError("batch read failed")
+            return None  # type: ignore[return-value]
+
+    registry = ProviderRegistry([_RaisesThenMalformed("bad")])
+    data, errors = await registry.snapshot(["cpu", "gpu"])
+    assert data == {"cpu": None, "gpu": None}
+    assert set(errors) == {"cpu", "gpu"}

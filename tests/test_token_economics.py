@@ -3395,8 +3395,78 @@ def test_duplicate_stamp_pairs_pending_live_tokens_identically(
     duplicate_servers: list[tuple[ServerKey, dict[str, Any] | None]] = [(key, second)]
     if with_proxy:
         duplicate_servers.append((("litellm", 8000), None))
-    economics.note_services(duplicate_servers, 1003.0)
+    assert economics.note_services(duplicate_servers, 1003.0) is True
     assert economics.local_window == pytest.approx(1e-4 / (100.0 / 1_000_000.0))
+
+
+def test_duplicate_stamp_clears_accounting_window_and_reports_consumed() -> None:
+    """Duplicate tick clears a stale accounting window (state changed) -> True."""
+    economics = _priced_pln()
+    economics.set_fx(1.0, "identity", None)
+    economics.set_pricing((deployment(input_cost=1e-6, output_cost=2e-6),))
+    key: ServerKey = ("vllm", 6001)
+    economics.note_services(
+        [
+            (
+                key,
+                metrics(
+                    0.0,
+                    0.0,
+                    {MODEL: (0.0, 0.0)},
+                    sampled_at=stamp(1000.0),
+                ),
+            )
+        ],
+        1000.0,
+    )
+    economics.note_services(
+        [
+            (
+                key,
+                metrics(
+                    300.0,
+                    150.0,
+                    {MODEL: (300.0, 150.0)},
+                    sampled_at=stamp(1002.0),
+                ),
+            )
+        ],
+        1002.0,
+    )
+    telem(economics, 100.0, 1003.0)
+    economics.note_services(
+        [
+            (
+                key,
+                metrics(
+                    300.0,
+                    150.0,
+                    {MODEL: (300.0, 150.0)},
+                    sampled_at=stamp(1000.0),
+                ),
+            )
+        ],
+        1004.0,
+    )
+    # The next tick has the same stamp as the first: no new scrape, but the
+    # pair closes on the buffered delta/spend.
+    assert (
+        economics.note_services(
+            [
+                (
+                    key,
+                    metrics(
+                        300.0,
+                        150.0,
+                        {MODEL: (300.0, 150.0)},
+                        sampled_at=stamp(1002.0),
+                    ),
+                )
+            ],
+            1004.0,
+        )
+        is True
+    )
 
 
 def test_duplicate_live_stamp_with_new_metrics_stamp_keeps_window() -> None:

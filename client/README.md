@@ -13,6 +13,8 @@ jolt-agent serve --state-dir /var/lib/jolt-agent
 - **Introspection**: `jolt-agent doctor` checks the host, venv and unit.
 - **Configuration**: flags / env, `--help` for the full set; secrets come
   from a token file or `JOLT_AGENT_TOKEN`, never the process list.
+  `--include-processes` opts back into the legacy `cpu.processes` table
+  (omitted by default to keep telemetry frames small).
 - **Upgrades**: the staged self-upgrade (driven by the Home Assistant update
   entity over `/api/v1/upgrade`) verifies the release tarball SHA-256, then
   the unpacked release tree's code digest, before touching the live venv; a

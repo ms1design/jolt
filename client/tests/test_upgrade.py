@@ -771,6 +771,33 @@ async def test_download_failure_cleans_tarball(state_dir: Path, tmp_path: Path) 
     assert read_upgrade_state(state_dir)["error"]["code"] == "download_failed"
 
 
+class _PermissionDeniedDownloader:
+    """Downloader whose open/write fails like a root-owned staging dir."""
+
+    async def download(self, _url: str, dest: Path) -> None:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        raise PermissionError(13, "Permission denied", str(dest))
+
+
+async def test_download_failure_surfaces_underlying_cause(state_dir: Path, tmp_path: Path) -> None:
+    root = tmp_path / "opt"
+    old = seed_release(root, "0.9.0")
+    atomic_flip(root / "current", old)
+    manager = UpgradeManager(
+        state_dir,
+        releases_root=root,
+        executor=FakeExecutor(),
+        downloader=_PermissionDeniedDownloader(),
+    )
+    task = manager.start("1.0.0", "http://example.test/release.tar.gz", "0" * 64)
+    assert task is not None
+    await task
+    error = read_upgrade_state(state_dir)["error"]
+    assert error["code"] == "download_failed"
+    assert "Permission denied" in error["message"]
+    assert str(state_dir / "staging" / "1.0.0.tar.gz") in error["message"]
+
+
 async def test_tarball_removed_before_restart(state_dir: Path, tmp_path: Path) -> None:
     root = tmp_path / "opt"
     old = seed_release(root, "0.9.0")

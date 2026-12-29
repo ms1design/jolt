@@ -113,18 +113,26 @@ if grep -q "^NoNewPrivileges=no$" <<<"$UNIT_OUT"; then
 else
     bad "unit NoNewPrivileges directive is the ruled value 'no'"
 fi
-# ReadWritePaths must whitelist exactly the control-plane root writes
-# state dir + nvfancontrol conf + the two fan sysfs subtrees.
-if grep -qF "ReadWritePaths=${PREFIX}/var/lib/jolt-agent -/etc/nvfancontrol.conf -/var/lib/nvfancontrol -/etc/avahi/services -/sys/class/thermal -/sys/class/hwmon" <<<"$UNIT_OUT" \
+# ReadWritePaths must whitelist exactly the control-plane root writes:
+# opt root (self-upgrade), state dir, nvfancontrol conf + fan sysfs subtrees.
+if grep -qF "ReadWritePaths=${PREFIX}/opt/jolt-agent ${PREFIX}/var/lib/jolt-agent -/etc/nvfancontrol.conf -/var/lib/nvfancontrol -/etc/avahi/services -/sys/class/thermal -/sys/class/hwmon" <<<"$UNIT_OUT" \
     && grep -qF "PrivateTmp=true" <<<"$UNIT_OUT"; then
-    ok "unit ReadWritePaths whitelists state dir + avahi + fan control; PrivateTmp"
+    ok "unit ReadWritePaths whitelists opt root + state dir + avahi + fan control; PrivateTmp"
 else
-    bad "unit ReadWritePaths whitelists state dir + avahi + fan control; PrivateTmp"
+    bad "unit ReadWritePaths whitelists opt root + state dir + avahi + fan control; PrivateTmp"
 fi
 if grep -qF "ExecStart=${PREFIX}/opt/jolt-agent/current/venv/bin/jolt-agent" <<<"$UNIT_OUT"; then
     ok "unit ExecStart uses current symlink + venv"
 else
     bad "unit ExecStart uses current symlink + venv"
+fi
+# Self-upgrade runs as jolt-agent under ProtectSystem=strict: the installer
+# must hand OPT_ROOT and staging ownership back to the service user.
+if grep -qF "chown -R \"\${SERVICE_USER}:\${JTOP_GROUP}\" \"\$OPT_ROOT\"" "$INSTALL" \
+    && grep -qF "chown -R \"\${SERVICE_USER}:\${JTOP_GROUP}\" \"\$staging\"" "$INSTALL"; then
+    ok "installer chowns opt root + staging for in-service self-upgrade"
+else
+    bad "installer chowns opt root + staging for in-service self-upgrade"
 fi
 if grep -c "^ExecStartPre=" <<<"$UNIT_OUT" | grep -q "^3$"; then
     ok "unit has 3 ExecStartPre (2 waits + actmon chmod)"

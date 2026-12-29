@@ -131,6 +131,8 @@ WHEELHOUSE_DIR = "wheelhouse"
 RELEASE_PACKAGE = "jolt-agent"  # the distribution installed from the wheelhouse
 
 DOWNLOAD_TIMEOUT = 300.0
+DOWNLOAD_ATTEMPTS = 3
+DOWNLOAD_RETRY_DELAYS = (0.5, 1.5)
 VENV_CREATE_TIMEOUT = 120.0
 VENV_BUILD_TIMEOUT = 600.0
 SELF_CHECK_TIMEOUT = 60.0
@@ -207,12 +209,68 @@ class ReleaseDownloader(Protocol):
 
 
 class AiohttpDownloader:
-    """Default downloader: stream ``url`` to ``dest`` over HTTP(S)."""
+    """Default downloader: stream ``url`` to ``dest`` over HTTP(S).
+
+    Transient transport/5xx failures retry with a short backoff; deterministic
+    filesystem errors fail fast with the underlying path/errno in the message
+    (a root-owned staging directory used to surface only "release download
+    failed", hiding the real PermissionError).
+    """
 
     async def download(self, url: str, dest: Path) -> None:
         timeout = aiohttp.ClientTimeout(total=DOWNLOAD_TIMEOUT, connect=30.0)
+        headers = {
+            "User-Agent": f"jolt-agent/{__version__}",
+            "Accept": "application/octet-stream",
+        }
+        last_error: Exception | None = None
+        for attempt in range(DOWNLOAD_ATTEMPTS):
+            try:
+                await self._download_once(url, dest, timeout, headers)
+                return
+            except UpgradeError as exc:
+                if not exc.retryable or attempt + 1 >= DOWNLOAD_ATTEMPTS:
+                    raise
+                last_error = exc
+            except (aiohttp.ClientError, TimeoutError, asyncio.TimeoutError, OSError) as exc:
+                if isinstance(
+                    exc,
+                    (
+                        PermissionError,
+                        FileNotFoundError,
+                        IsADirectoryError,
+                        NotADirectoryError,
+                    ),
+                ):
+                    raise UpgradeError(
+                        500,
+                        "download_failed",
+                        f"cannot write release staging file {dest}: {exc}",
+                        retryable=False,
+                    ) from exc
+                last_error = exc
+                if attempt + 1 >= DOWNLOAD_ATTEMPTS:
+                    break
+            delay_index = min(attempt, len(DOWNLOAD_RETRY_DELAYS) - 1)
+            await asyncio.sleep(DOWNLOAD_RETRY_DELAYS[delay_index])
+        detail = f"{type(last_error).__name__}: {last_error}" if last_error else "unknown error"
+        raise UpgradeError(
+            502,
+            "download_failed",
+            f"release download failed: {detail}",
+            retryable=True,
+        ) from last_error
+
+    async def _download_once(
+        self,
+        url: str,
+        dest: Path,
+        timeout: aiohttp.ClientTimeout,
+        headers: dict[str, str],
+    ) -> None:
+        await asyncio.to_thread(dest.parent.mkdir, parents=True, exist_ok=True)
         async with (
-            aiohttp.ClientSession(timeout=timeout) as session,
+            aiohttp.ClientSession(timeout=timeout, headers=headers) as session,
             session.get(url) as response,
         ):
             if response.status != 200:
@@ -220,15 +278,17 @@ class AiohttpDownloader:
                     502,
                     "download_failed",
                     f"release URL returned HTTP {response.status}",
-                    retryable=True,
+                    retryable=response.status in (429, 500, 502, 503, 504),
                 )
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            loop = asyncio.get_running_loop()
-            with dest.open("wb") as handle:
+            handle = await asyncio.to_thread(dest.open, "wb")
+            try:
+                loop = asyncio.get_running_loop()
                 async for chunk in response.content.iter_chunked(65536):
                     # disk writes never run on the loop (repo doctrine) —
                     # each chunk lands via the default executor
                     await loop.run_in_executor(None, handle.write, chunk)
+            finally:
+                await asyncio.to_thread(handle.close)
 
 
 BootVerifier = Callable[[dict[str, Any]], Awaitable[None]]
@@ -530,21 +590,29 @@ class UpgradeManager:
 
     async def _stage_upgrade(self, version: str, url: str, sha256: str) -> None:
         self._set_stage("downloading", version=version, detail=url)
-        await asyncio.to_thread(self._staging_dir.mkdir, parents=True, exist_ok=True)
+        try:
+            await asyncio.to_thread(self._staging_dir.mkdir, parents=True, exist_ok=True)
+        except OSError as exc:
+            await self._fail(
+                "staging_unwritable",
+                f"cannot create staging directory {self._staging_dir}: {exc}",
+                retryable=False,
+                version=version,
+            )
+            return
         tarball = self._staging_dir / f"{version}.tar.gz"
         # Wrap the WHOLE staging lifecycle (download through verification):
         # every failure path — including download/sha/space aborts — removes
         # the staged tarball.
         try:
-            if tarball.exists():
-                tarball.unlink()
+            await asyncio.to_thread(tarball.unlink, missing_ok=True)
             # Fail fast on a full disk: mid-venv-build is the worst place to
             # learn about ENOSPC — the typed error names the fix instead.
-            free = shutil.disk_usage(self._staging_dir).free
-            if free < MIN_STAGE_FREE_BYTES:
+            free = await asyncio.to_thread(shutil.disk_usage, self._staging_dir)
+            if free.free < MIN_STAGE_FREE_BYTES:
                 await self._fail(
                     "insufficient_space",
-                    f"only {free // (1024 * 1024)} MiB free on the state volume — "
+                    f"only {free.free // (1024 * 1024)} MiB free on the state volume — "
                     f"{MIN_STAGE_FREE_BYTES // (1024 * 1024)} MiB needed to stage "
                     "the release; free space and retry",
                     retryable=True,
@@ -555,9 +623,13 @@ class UpgradeManager:
             except UpgradeError as exc:
                 await self._fail(exc.code, exc.message, retryable=exc.retryable)
                 return
-            except Exception:
+            except Exception as exc:
                 LOGGER.exception("release download failed")
-                await self._fail("download_failed", "release download failed", retryable=True)
+                await self._fail(
+                    "download_failed",
+                    f"release download failed: {type(exc).__name__}: {exc}",
+                    retryable=True,
+                )
                 return
 
             self._set_stage("verifying", version=version, detail="re-checking sha256 agent-side")

@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from datetime import timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -27,7 +29,8 @@ from pytest_homeassistant.test_util.aiohttp import (
     AiohttpClientMocker,
 )
 
-from custom_components.jolt import JetsonApi, get_runtime_data
+from custom_components.jolt import JetsonApi, _metrics_feed, get_runtime_data
+from custom_components.jolt.api import AgentHttpError
 from custom_components.jolt.const import (
     CONF_DEVICE_ID,
     CONF_MODE,
@@ -240,3 +243,27 @@ async def test_options_noop_reload_keeps_the_entity_set(
         assert after == before
         assert _state(hass, entry, "cpu_utilization").state == "8.0"
         assert _connected(hass, entry).state == "on"
+
+
+async def test_metrics_feed_downgrades_upgrade_503_to_debug(
+    caplog: Any,
+) -> None:
+    """The agent's 503 upgrading gate is expected during a self-upgrade —
+    never a WARNING; other HTTP failures keep the first-failure warning."""
+
+    class _BusyApi:
+        async def get_json(self, _path: str, *, params: Any = None) -> Any:
+            raise AgentHttpError(503, "agent returned HTTP 503 for /api/v1/services")
+
+    caplog.set_level(logging.DEBUG, logger="custom_components.jolt")
+    task = asyncio.create_task(
+        _metrics_feed(_BusyApi(), None, lambda: None, 60)  # type: ignore[arg-type]
+    )
+    await asyncio.sleep(0)
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    assert "metrics feed unavailable" not in caplog.text
+    assert "metrics feed paused" in caplog.text

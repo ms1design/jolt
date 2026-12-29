@@ -68,7 +68,10 @@ def test_add_and_remove_card_module_last_entry(
     ]
     hass = SimpleNamespace(
         config_entries=SimpleNamespace(async_entries=lambda domain: entries),
-        data={card_frontend_module._ROUTED_KEY: True},
+        data={
+            card_frontend_module._ROUTED_KEY: True,
+            card_frontend_module._CARD_URL_KEY: card_script_url(),
+        },
     )
     entry_a = SimpleNamespace(entry_id="a")
     async_add_card_module(hass)  # type: ignore[arg-type]

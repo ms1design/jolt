@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Final
 
 from aiohttp import web
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.http import HomeAssistantView
 
 _LOGGER = logging.getLogger(__name__)
@@ -163,7 +163,7 @@ class DeviceImageView(HomeAssistantView):
         HA's view wrapper invokes handlers with ``**request.match_info`` —
         ``name`` is the URL placeholder, never a free-form parameter.
         """
-        path = resolve_asset(name)
+        path = await asyncio.to_thread(resolve_asset, name)
         if path is None:
             return web.Response(status=404)
         data = await asyncio.to_thread(path.read_bytes)
@@ -179,19 +179,24 @@ class DeviceImageView(HomeAssistantView):
 _ROUTED_KEY: Final = f"{DOMAIN}_images_routed"
 
 
-@callback
-def register_image_routes(hass: HomeAssistant) -> None:
+def _image_urls_sync() -> dict[str, str]:
+    """Build the versioned image URL map (filesystem work; call off-loop)."""
+    return image_urls(manifest_version())
+
+
+async def async_register_image_routes(hass: HomeAssistant) -> None:
     """Register the serve view once per HA process; degrade, never break.
 
     Called from the integration's ``async_setup`` (the config-entry flow
     drives ``async_setup_component`` for the domain, so the http component
     is up by then). A missing asset directory, or a host without the http
     component (unit-test harnesses), degrades to no route — setup is
-    never affected.
+    never affected. All filesystem probes/hashing run in the executor so
+    HA's event-loop blocking detector stays quiet.
     """
     if hass.data.get(_ROUTED_KEY):
         return
-    if not ASSETS_DIR.is_dir():
+    if not await asyncio.to_thread(ASSETS_DIR.is_dir):
         _LOGGER.info("device image assets absent — image route not registered")
         return
     http = getattr(hass, "http", None)
@@ -200,7 +205,7 @@ def register_image_routes(hass: HomeAssistant) -> None:
         return
     http.register_view(DeviceImageView())
     hass.data[_ROUTED_KEY] = True
-    urls = image_urls(manifest_version())
+    urls = await asyncio.to_thread(_image_urls_sync)
     _LOGGER.debug(
         "serving device images: %s",
         ", ".join(f"{name} @ {url.rsplit('?v=', 1)[-1]}" for name, url in urls.items()),

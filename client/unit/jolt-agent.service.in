@@ -32,9 +32,10 @@ RestartSec=5
 # AmbientCapabilities-based elevation if the hardening budget allows.
 ProtectSystem=strict
 # The control plane's root writes must stay writable under strict: the
-# state dir (jc baseline/boot flag/fan.json), the nvfancontrol
-# config rewrite, and the two fan sysfs subtrees (thermal-zone policy +
-# hwmon PWM channels, both via `sudo -n tee` — see the sudoers asset).
+# opt root (self-upgrade releases/current symlink), the state dir (jc
+# baseline/boot flag/fan.json), the nvfancontrol config rewrite, and the
+# two fan sysfs subtrees (thermal-zone policy + hwmon PWM channels, both
+# via `sudo -n tee` — see the sudoers asset).
 # PrivateTmp: writable tempdir under ProtectSystem=strict (deps call
 # tempfile opportunistically). The avahi service file is agent-maintained —
 # re-rendered at every start so the announcement (zero-touch tk) tracks
@@ -42,7 +43,7 @@ ProtectSystem=strict
 # `-` prefixes: DGX Spark lacks the Jetson nvfancontrol conf — missing
 # paths must be skipped, not fail mount namespacing (226/NAMESPACE).
 # nvfancontrol status dir is cleared before profile restarts.
-ReadWritePaths=@STATE_DIR@ -/etc/nvfancontrol.conf -/var/lib/nvfancontrol -/etc/avahi/services -/sys/class/thermal -/sys/class/hwmon
+ReadWritePaths=@OPT_ROOT@ @STATE_DIR@ -/etc/nvfancontrol.conf -/var/lib/nvfancontrol -/etc/avahi/services -/sys/class/thermal -/sys/class/hwmon
 PrivateTmp=true
 NoNewPrivileges=no
 

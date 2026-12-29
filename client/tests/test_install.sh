@@ -393,7 +393,16 @@ if [[ "${1:-}" == "-c" ]]; then
 fi
 exit 0
 SH
-    chmod +x "$bin/systemctl" "$bin/python3"
+    cat > "$bin/install" <<'SH'
+#!/usr/bin/env bash
+# Minimal install(1) stand-in for emit_file: copy src to MDNS_CAPTURE when set.
+printf 'install %s\n' "$*" >> "${FAKE_CALLS:?}"
+src="${@: -2:1}"
+dst="${@: -1}"
+dest="${MDNS_CAPTURE:-$dst}"
+cp -- "$src" "$dest"
+SH
+    chmod +x "$bin/systemctl" "$bin/python3" "$bin/install"
 }
 
 jtop_case() { # $1=name $2=venv_ver $3=sys_ver $4=active(0|1) $5=expect_restart(0|1)
@@ -412,6 +421,7 @@ SH
     (
         # shellcheck disable=SC2030
         export PATH="$root/bin:$PATH"
+        # shellcheck disable=SC2030
         export FAKE_CALLS="$calls"
         export FAKE_VENV_JTOP_VERSION="$2"
         export FAKE_SYS_JTOP_VERSION="$3"
@@ -453,6 +463,7 @@ if [[ -n "$mdns_real_python" ]]; then
     (
         # shellcheck disable=SC2031
         export PATH="$mdns_root/bin:$PATH"
+        # shellcheck disable=SC2031
         export FAKE_CALLS="$mdns_root/tools-calls"
         export REAL_PYTHON="$mdns_real_python"
         # shellcheck disable=SC2034
@@ -469,10 +480,6 @@ if [[ -n "$mdns_real_python" ]]; then
         TOKEN_VALUE="test-token"
         MDNS_CAPTURE="$mdns_root/captured.service"
         export MDNS_CAPTURE
-        # shellcheck disable=SC2329
-        emit_file() {
-            cp -- "$3" "$MDNS_CAPTURE"
-        }
         install_mdns >/dev/null 2>&1
     )
     if [[ -s "$mdns_root/captured.service" ]] \

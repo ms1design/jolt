@@ -72,6 +72,7 @@ interface CardShot {
   interact?: "tooltip";
 }
 
+/* ── Full catalog manifest (kept for future screenshot catalog runs) ──
 const HERO_STYLES = ["chips", "circles", "bars", "none"] as const;
 const CHART_SECTIONS = [
   "temperature",
@@ -92,15 +93,10 @@ const CLUSTER_PANEL_KEYS = [
   "diagnostics",
 ] as const;
 
-/** All chart-capable sections switched on (canonical `true` form). */
 const ALL_CHARTS: Record<string, true> = Object.fromEntries(
   CHART_SECTIONS.map((section) => [section, true]),
 );
 
-// ╖ per-section isolation on the Orin: circles hero, left header, one
-// section expanded, every other collapsed (the docs' per-section refs).
-// Chart-capable sections render their top-level chart — the isolation
-// shot shows the section exactly as a user sees it expanded.
 const CHARTED_SECS = new Set<string>(CHART_SECTIONS);
 const ISOLATION_SECTIONS = [
   "temperature",
@@ -128,15 +124,12 @@ const isolationEntries: CardShot[] = ISOLATION_SECTIONS.map((s) => ({
 }));
 
 const deviceHeroEntries: CardShot[] = HERO_STYLES.flatMap((style) => [
-  // hero style with every collapsed section summary still visible
   { name: `device-hero-${style}`, kind: "device" as const, config: { stats: style } },
-  // hero-only surface (no sections)
   {
     name: `device-hero-only-${style}`,
     kind: "device" as const,
     config: { stats: style, sections: [] },
   },
-  // hero style + every chart-capable section expanded with its sparkline
   {
     name: `device-charts-${style}`,
     kind: "device" as const,
@@ -152,7 +145,6 @@ const clusterHeroEntries: CardShot[] = HERO_STYLES.flatMap((style) => [
     kind: "cluster" as const,
     config: { stats: style, sections: [] },
   },
-  // hero style + every cluster panel expanded (no charts on cluster yet)
   {
     name: `cluster-panels-${style}`,
     kind: "cluster" as const,
@@ -167,40 +159,59 @@ const clusterSectionEntries: CardShot[] = CLUSTER_PANEL_KEYS.map((section) => ({
   config: { stats: "chips" },
   expand: [section],
 }));
+*/
+const CLUSTER_PANEL_KEYS = [
+  "members",
+  "power",
+  "clocks",
+  "temperature",
+  "fan",
+  "inference",
+  "diagnostics",
+] as const;
 
 const CARD_SHOTS: CardShot[] = [
-  ...deviceHeroEntries,
+  // Docs-only set (README.md + docs/*.md). Catalog-only shots are kept
+  // commented below for future catalog runs.
+  // ...deviceHeroEntries,
+  // {
+  //   name: "device-focus-power",
+  //   kind: "device",
+  //   config: { stats: "chips", sections: ["power"], charts: { power: true } },
+  //   expand: ["power"],
+  // },
+  // {
+  //   name: "device-focus-inference",
+  //   kind: "device",
+  //   config: {
+  //     stats: "chips",
+  //     sections: ["inference", "costs"],
+  //     charts: { inference: true, costs: true },
+  //   },
+  //   expand: ["inference", "costs"],
+  // },
+  // {
+  //   name: "device-chart-tooltip",
+  //   kind: "device",
+  //   config: { stats: "chips", sections: ["temperature"], charts: { temperature: true } },
+  //   expand: ["temperature"],
+  //   interact: "tooltip",
+  // },
+  // {
+  //   name: "device-header-center",
+  //   kind: "device",
+  //   config: { stats: "circles", header: "center", sections: [] },
+  // },
+  // ...isolationEntries,
+  // docs/README.md: device-orin-power (Power section isolated on the Orin)
   {
-    name: "device-focus-power",
+    name: "device-orin-power",
     kind: "device",
-    config: { stats: "chips", sections: ["power"], charts: { power: true } },
+    device: "second",
+    config: { stats: "circles", header: "left", charts: { power: true } },
     expand: ["power"],
   },
-  {
-    name: "device-focus-inference",
-    kind: "device",
-    config: {
-      stats: "chips",
-      sections: ["inference", "costs"],
-      charts: { inference: true, costs: true },
-    },
-    expand: ["inference", "costs"],
-  },
-  {
-    name: "device-chart-tooltip",
-    kind: "device",
-    config: { stats: "chips", sections: ["temperature"], charts: { temperature: true } },
-    expand: ["temperature"],
-    interact: "tooltip",
-  },
-  {
-    name: "device-header-center",
-    kind: "device",
-    config: { stats: "circles", header: "center", sections: [] },
-  },
-  ...isolationEntries,
-  // DGX Spark costs-only surface: the whole card with only COSTS rendered
-  // (no other sections, not even collapsed), expanded with its live chart.
+  // docs/README.md + docs/token-economics.md: device-spark-costs
   {
     name: "device-spark-costs",
     kind: "device",
@@ -213,21 +224,37 @@ const CARD_SHOTS: CardShot[] = [
     },
     expand: ["costs"],
   },
-  ...clusterHeroEntries,
-  ...clusterSectionEntries,
+  // ...clusterHeroEntries,
+  // ...clusterSectionEntries,
+  // {
+  //   name: "cluster-degraded",
+  //   kind: "cluster",
+  //   config: { stats: "chips" },
+  //   degraded: true,
+  // },
+  // { name: "gallery", kind: "gallery" },
+  // {
+  //   name: "cluster-header-left",
+  //   kind: "cluster",
+  //   config: { stats: "circles", sections: [] },
+  // },
+  // docs/README.md: cluster-panels-circles (all cluster panels expanded)
   {
-    name: "cluster-degraded",
+    name: "cluster-panels-circles",
     kind: "cluster",
-    config: { stats: "chips" },
-    degraded: true,
+    config: { stats: "circles" },
+    expand: [...CLUSTER_PANEL_KEYS],
   },
-  { name: "gallery", kind: "gallery" },
-
-  // ╖ cluster header variants: circles hero, no sections, left | center
+  // docs/cards-configuration.md: bare cluster (none / bars) + centered header
   {
-    name: "cluster-header-left",
+    name: "cluster-hero-only-none",
     kind: "cluster",
-    config: { stats: "circles", sections: [] },
+    config: { stats: "none", sections: [] },
+  },
+  {
+    name: "cluster-hero-only-bars",
+    kind: "cluster",
+    config: { stats: "bars", sections: [] },
   },
   {
     name: "cluster-header-center",
@@ -237,21 +264,21 @@ const CARD_SHOTS: CardShot[] = [
 ];
 
 const OPTIONS_SECTIONS = [
-  "Telemetry",
-  "Controls",
+  // "Telemetry",
+  // "Controls",
   "Inference services",
-  "Agent updates",
-  "Cluster",
-  "Advanced",
+  // "Agent updates",
+  // "Cluster",
+  // "Advanced",
 ] as const;
 const optionsKey = (section: string): string =>
   section.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
 const UI_SHOT_NAMES = [
   "device-page",
-  "options-collapsed",
+  // "options-collapsed",
   ...OPTIONS_SECTIONS.map((section) => `options-${optionsKey(section)}`),
   "flow-config",
-  "controls",
+  // "controls",
 ] as const;
 
 interface FleetShape {
@@ -757,11 +784,33 @@ async function waitForCharts(
   const tag =
     shot.kind === "cluster" ? `jolt-cluster-card` : `jolt-device-card`;
   for (const section of chartSections) {
+    // A section whose entities are absent (e.g. opt-in engine/codec detail
+    // rows disabled by default) renders no panel at all — skip its chart
+    // instead of failing the whole studio run.
+    const panel = page.locator(
+      `#shot-body ${tag} [data-panel="${section}"]`,
+    );
+    if ((await panel.count()) === 0) {
+      console.log(
+        `[screenshots] ${shot.name}: section ${section} absent (no entities) — chart skipped`,
+      );
+      continue;
+    }
     const chart = page.locator(
       `#shot-body ${tag} .section-chart[data-section-chart="${section}"]`,
     );
+    // The panel exists but its chart may legitimately be absent when the
+    // default chart entity has no measured state (e.g. an idle inference
+    // server); skip the readout check in that case.
+    if ((await chart.count()) === 0) {
+      console.log(
+        `[screenshots] ${shot.name}: chart ${section} absent (no measured entity) — skipped`,
+      );
+      continue;
+    }
+    const settled = chart.locator("svg path.chart-line, .chart-empty");
     await expect(
-      chart,
+      settled,
       `${shot.name}: chart ${section} settled`,
     ).toHaveCount(1, { timeout: 60_000 });
     const line = await chart.locator("svg path.chart-line").count();
@@ -927,10 +976,10 @@ async function shootUI(page: Page, theme: "light" | "dark", fleet: FleetShape): 
     console.log(`[screenshots] options panels=${panels}`);
     if (panels > 0) {
       await settle(400);
-      await page.screenshot({
-        path: shot("options-collapsed"),
-        animations: "disabled",
-      });
+      // await page.screenshot({
+      //   path: shot("options-collapsed"),
+      //   animations: "disabled",
+      // });
       for (const name of OPTIONS_SECTIONS) {
         await studioOf(page).call("optionsSection", name);
         await settle(500);
@@ -1007,22 +1056,18 @@ async function shootUI(page: Page, theme: "light" | "dark", fleet: FleetShape): 
     }
   }
 
-  // 4 ─ controls panel: the power-mode dropdown caught open (the click on the
-  // power row lands on the select — an honest controls shot, better than a
-  // generic more-info)
-  await page.goto(`/config/devices/device/${fleet.hero.id}`);
-  await settle(2000);
-  const row = page
-    .getByRole("button", { name: /power/i })
-    .first();
-  if (await row.isVisible().catch(() => false)) {
-    await row.click();
-    await page.locator("ha-dialog").waitFor({ timeout: 15_000 }).catch(() => undefined);
-    await settle(2500);
-    await page.screenshot({ path: shot("controls"), animations: "disabled" });
-    await page.keyboard.press("Escape");
-    await settle(400);
-  }
+  // 4 ─ controls panel (catalog-only; commented out for the docs-only set):
+  // const row = page.getByRole("button", { name: /power/i }).first();
+  // await page.goto(`/config/devices/device/${fleet.hero.id}`);
+  // await settle(2000);
+  // if (await row.isVisible().catch(() => false)) {
+  //   await row.click();
+  //   await page.locator("ha-dialog").waitFor({ timeout: 15_000 }).catch(() => undefined);
+  //   await settle(2500);
+  //   await page.screenshot({ path: shot("controls"), animations: "disabled" });
+  //   await page.keyboard.press("Escape");
+  //   await settle(400);
+  // }
 }
 
 // ══ the test ══════════════════════════════════════════════════════════

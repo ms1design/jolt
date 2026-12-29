@@ -114,6 +114,7 @@ CONFIGURATION_YAML = """\
 # (WS RUNNING) readiness gate.
 frontend:
 config:
+energy:
 logger:
   default: error
 """

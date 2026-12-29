@@ -16,6 +16,7 @@ exactly — same context, same entry data hand-off.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,6 +26,7 @@ import pytest
 from homeassistant.config_entries import (
     SOURCE_IGNORE,
     SOURCE_ZEROCONF,
+    ConfigEntryState,
     ConfigFlowResult,
 )
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN
@@ -249,6 +251,50 @@ async def test_zeroconf_reannounce_moves_configured_entry(
     assert len(hass.config_entries.async_entries(DOMAIN)) == 1
     assert updates == [entry.entry_id]
     assert reloads == []
+
+
+async def test_zeroconf_reannounce_same_address_is_silent_noop(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A re-announcement at the stored address skips the probe and its warning."""
+    entry = _configured_entry(host=HOST, port=PORT)
+    entry.add_to_hass(hass)
+    updates, reloads = _watch_entry_mutation(entry, monkeypatch)
+
+    with caplog.at_level(logging.WARNING):
+        result = await _discover(hass, announcement(host=HOST, port=PORT))
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert not aioclient_mock.mock_calls
+    assert updates == []
+    assert reloads == []
+    assert "mDNS re-announcement" not in caplog.text
+
+
+async def test_zeroconf_reannounce_same_address_setup_retry_schedules_reload(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Same-address re-announcement skips the probe but still recovers SETUP_RETRY."""
+    entry = _configured_entry(host=HOST, port=PORT)
+    entry.add_to_hass(hass)
+    entry.mock_state(hass, ConfigEntryState.SETUP_RETRY)
+    updates, reloads = _watch_entry_mutation(entry, monkeypatch)
+
+    result = await _discover(hass, announcement(host=HOST, port=PORT))
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert not aioclient_mock.mock_calls
+    assert updates == []
+    assert reloads == [entry.entry_id]
 
 
 async def test_zeroconf_reannounce_wrong_device_keeps_entry(

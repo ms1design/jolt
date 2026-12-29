@@ -208,6 +208,13 @@ if grep -qF "/usr/bin/systemctl reload avahi-daemon" <<<"$SUDOERS_OUT"; then
 else
     bad "sudoers grants the exact avahi reload (tk= refresh)"
 fi
+POLKIT_OUT="$(extract_block <(printf '%s\n' "$OUT1") "/etc/polkit-1/rules.d/50-jolt-agent.rules")"
+if grep -qF 'action.lookup("unit")' <<<"$POLKIT_OUT" \
+    && ! grep -qF 'action.details' <<<"$POLKIT_OUT"; then
+    ok "polkit rule matches manage-units via action.lookup('unit')"
+else
+    bad "polkit rule matches manage-units via action.lookup('unit')"
+fi
 
 # ---------------------------------------------------------------- 7. flag matrix
 
@@ -355,6 +362,117 @@ if [[ -z "$EMITTED" && "$DEVICE_ID" == "EXISTING-ID" ]]; then
     ok "ensure_device_id: existing persisted id wins, no re-write"
 else
     bad "ensure_device_id: existing persisted id wins, no re-write"
+fi
+
+# ---------------------------------------------------------------- 8b. jtop restart gate + mDNS reload handoff
+#
+# Helper-level tests with fake systemctl/python3: the installer must not
+# bounce jtop.service on a same-version reinstall, and install_mdns must not
+# reload avahi before the agent's listener is live.
+
+write_fake_tools() { # $1=bin dir
+    local bin="$1"
+    mkdir -p "$bin"
+    cat > "$bin/systemctl" <<'SH'
+#!/usr/bin/env bash
+printf 'systemctl %s\n' "$*" >> "${FAKE_CALLS:?}"
+if [[ "${1:-}" == "is-active" && "${2:-}" == "--quiet" ]]; then
+    [[ "${FAKE_JTOP_ACTIVE:-0}" == "1" ]] && exit 0
+    exit 3
+fi
+exit 0
+SH
+    cat > "$bin/python3" <<'SH'
+#!/usr/bin/env bash
+printf 'python3 %s\n' "$*" >> "${FAKE_CALLS:?}"
+if [[ "${1:-}" == "-" ]]; then
+    exec "${REAL_PYTHON:?}" "$@"
+fi
+if [[ "${1:-}" == "-c" ]]; then
+    printf '%s\n' "${FAKE_SYS_JTOP_VERSION:-7.2.2}"
+fi
+exit 0
+SH
+    chmod +x "$bin/systemctl" "$bin/python3"
+}
+
+jtop_case() { # $1=name $2=venv_ver $3=sys_ver $4=active(0|1) $5=expect_restart(0|1)
+    local root calls venv_py restarted
+    root="$(new_prefix)/$1"
+    calls="$root/tools-calls"
+    mkdir -p "$root/bin" "$root/opt/jolt-agent/releases/1.0.0/venv/bin"
+    write_fake_tools "$root/bin"
+    venv_py="$root/opt/jolt-agent/releases/1.0.0/venv/bin/python"
+    cat > "$venv_py" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "${FAKE_VENV_JTOP_VERSION:?}"
+SH
+    chmod +x "$venv_py"
+    : > "$calls"
+    (
+        export PATH="$root/bin:$PATH"
+        export FAKE_CALLS="$calls"
+        export FAKE_VENV_JTOP_VERSION="$2"
+        export FAKE_SYS_JTOP_VERSION="$3"
+        export FAKE_JTOP_ACTIVE="$4"
+        export REAL_PYTHON="$(command -v python3)"
+        DRY_RUN=0
+        OPT_ROOT="$root/opt/jolt-agent"
+        ARG_VERSION=1.0.0
+        ensure_system_jetson_stats >/dev/null 2>&1
+    )
+    if grep -q 'systemctl restart jtop.service' "$calls"; then
+        restarted=1
+    else
+        restarted=0
+    fi
+    if (( restarted == $5 )); then
+        ok "ensure_system_jetson_stats: $1 restart=$restarted"
+    else
+        bad "ensure_system_jetson_stats: $1 restart=$restarted (want $5) [calls: $(tr '\n' ';' < "$calls")]"
+    fi
+}
+
+# Same version + active service: no restart (the regression that stalled
+# ExecStartPre for up to 90 s on every reinstall).
+jtop_case same_version_active 7.2.2 7.2.2 1 0
+# Changed version + active service: restart so the new code is served.
+jtop_case changed_version_active 7.2.2 7.2.1 1 1
+
+# install_mdns must NOT reload avahi: the agent reloads after HTTP is live.
+mdns_root="$(new_prefix)"
+mkdir -p "$mdns_root/bin"
+write_fake_tools "$mdns_root/bin"
+: > "$mdns_root/tools-calls"
+mdns_ok=0
+mdns_real_python="$(command -v python3 2>/dev/null || true)"
+if [[ -n "$mdns_real_python" ]]; then
+    (
+        export PATH="$mdns_root/bin:$PATH"
+        export FAKE_CALLS="$mdns_root/tools-calls"
+        export REAL_PYTHON="$mdns_real_python"
+        DRY_RUN=0
+        NO_MDNS=0
+        AVAHISVC_PRESENT=1
+        DEVICE_ID="deadbeef"
+        ARG_VERSION="1.0.0"
+        TOKEN_VALUE="test-token"
+        MDNS_CAPTURE="$mdns_root/captured.service"
+        export MDNS_CAPTURE
+        emit_file() {
+            cp -- "$3" "$MDNS_CAPTURE"
+        }
+        install_mdns >/dev/null 2>&1
+    )
+    if [[ -s "$mdns_root/captured.service" ]] \
+        && ! grep -q 'systemctl reload avahi-daemon' "$mdns_root/tools-calls"; then
+        mdns_ok=1
+    fi
+fi
+if (( mdns_ok == 1 )); then
+    ok "install_mdns: writes file without early avahi reload"
+else
+    bad "install_mdns: writes file without early avahi reload"
 fi
 
 # ---------------------------------------------------------------- 9. r23 on-device migration

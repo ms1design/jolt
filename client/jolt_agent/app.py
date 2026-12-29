@@ -780,10 +780,19 @@ async def serve_agent(
 
 
 async def run_agent(
-    config: AgentConfig, *, dev: bool = False, services: ServicesProber | None = None
+    config: AgentConfig,
+    *,
+    dev: bool = False,
+    services: ServicesProber | None = None,
+    on_serving: Callable[[], Awaitable[None]] | None = None,
 ) -> None:
     """Serve until SIGINT/SIGTERM; ``dev`` runs without systemd and prints
-    the generated token for manual testing."""
+    the generated token for manual testing.
+
+    ``on_serving`` runs once the HTTP listener is live (after app startup and
+    socket bind): mDNS is announced from there so discovery probes never race
+    a not-yet-listening API.
+    """
     configure_logging()
     if dev:
         token = load_token(config.state_dir)
@@ -799,5 +808,7 @@ async def run_agent(
 
     async with serve_agent(config, services=services):
         LOGGER.info("serving", extra={"host": config.host, "port": config.port, "dev": dev})
+        if on_serving is not None:
+            await on_serving()
         await stop.wait()
         LOGGER.info("shutting down")

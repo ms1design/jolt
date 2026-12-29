@@ -879,6 +879,8 @@ class JetsonConfigFlow(ConfigFlow, domain=DOMAIN):
         the stored host/port untouched and abort ``already_configured`` with
         no reload; verified same-device re-announcements update through
         :meth:`_async_update_configured_entry_and_abort` (single reload owner).
+        A same-address re-announcement skips the probe (nothing to move) but
+        still requests the coalesced reload when the entry is in SETUP_RETRY.
         """
         unique_id = self.unique_id
         if unique_id is None:
@@ -891,6 +893,19 @@ class JetsonConfigFlow(ConfigFlow, domain=DOMAIN):
         stored_token = entry.data.get(CONF_TOKEN)
         if not isinstance(stored_token, str) or not stored_token:
             return None
+        if host == entry.data.get(CONF_HOST) and port == entry.data.get(CONF_PORT):
+            # Same address as the configured entry: nothing to move, so skip
+            # the validation probe. Agent restarts re-announce via mDNS while
+            # the HTTP listener is briefly down; probing here only produced a
+            # spurious "failed cannot_connect; keeping ..." warning. Keep the
+            # reload-owner semantics for a SETUP_RETRY entry (no listeners):
+            # an mDNS announcement is a fast recovery signal, not a no-op.
+            if (
+                self.source in DISCOVERY_SOURCES
+                and entry.state is ConfigEntryState.SETUP_RETRY
+            ):
+                _schedule_entry_reload(self.hass, entry, force_reload=True)
+            return self.async_abort(reason="already_configured")
 
         identity, error = await self._async_validate(host, port, stored_token)
         if error is not None:

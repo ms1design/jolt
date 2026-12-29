@@ -36,13 +36,13 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from conftest import write_token_file
 
+from jolt_agent import upgrade as upgrade_module
 from jolt_agent.app import create_app
 from jolt_agent.binaries import SYSTEMCTL_BIN
 from jolt_agent.config import AgentConfig
 from jolt_agent.control import EXEC_TIMEOUT, ExecResult
 from jolt_agent.providers import ProviderRegistry
 from jolt_agent.upgrade import (
-    AGENT_UNIT,
     PHASE_FAILED,
     PHASE_OK,
     PHASE_PENDING,
@@ -84,32 +84,32 @@ class FakeExecutor:
         self._fail = fail
         self.watched_at_restart: bool | None = None
         self.watch_path: Path | None = None
+        self.restarts = 0
 
     async def run(
         self, command: Sequence[str], *, stdin: str | None = None, timeout: float = EXEC_TIMEOUT
     ) -> ExecResult:
         self.runs.append((list(command), stdin, timeout))
-        if self.watch_path is not None and list(command[:4]) == [
-            SYSTEMCTL_BIN,
-            "--no-block",
-            "restart",
-            AGENT_UNIT,
-        ]:
-            self.watched_at_restart = self.watch_path.exists()
         if self._fail is not None:
             result = self._fail(" ".join(command))
             if result is not None:
                 return result
         return ExecResult(0)
 
+    def request_restart(self) -> None:
+        if self.watch_path is not None:
+            self.watched_at_restart = self.watch_path.exists()
+        if self._fail is not None:
+            result = self._fail("restart jolt-agent.service")
+            if result is not None and result.returncode != 0:
+                raise RuntimeError(result.stderr or "restart failed")
+        self.restarts += 1
+
     def commands(self) -> list[list[str]]:
         return [command for command, _, _ in self.runs]
 
     def restarted(self) -> bool:
-        return any(
-            call[:4] == [SYSTEMCTL_BIN, "--no-block", "restart", AGENT_UNIT]
-            for call in self.commands()
-        )
+        return self.restarts > 0
 
 
 def fail_on(needle: str, message: str = "fake failure") -> Callable[[str], ExecResult | None]:
@@ -268,11 +268,11 @@ async def test_staged_swap_success(
     assert state["previous"]["path"] == str(old)
     assert state["previous"]["version"] == "0.9.0"
 
-    # Restart via the polkit-granted unit; agent deps strictly offline, then
-    # jetson-stats pinned to the version already paired with jtop.service.
-    # --no-block is required: a blocking client dies in the service cgroup.
+    # Restart via the systemd Restart=on-failure self-exit (no systemctl in
+    # the service cgroup); agent deps strictly offline, then jetson-stats
+    # pinned to the version already paired with jtop.service.
     assert executor.restarted()
-    assert [SYSTEMCTL_BIN, "--no-block", "restart", AGENT_UNIT] in executor.commands()
+    assert not any(call[0] == SYSTEMCTL_BIN for call in executor.commands())
     joined = [" ".join(call) for call in executor.commands()]
     venv_call = next(call for call in executor.commands() if call[1:3] == ["-m", "venv"])
     assert Path(venv_call[0]).is_absolute()
@@ -1044,13 +1044,15 @@ async def test_rollback_retries_are_bounded(state_dir: Path, tmp_path: Path) -> 
     for _ in range(ROLLBACK_MAX_ATTEMPTS):
         assert await manager.boot_handshake() is None
     assert await manager.boot_handshake() == PHASE_FAILED
-    restarts = [
-        call
-        for call in executor.commands()
-        if call[:4] == [SYSTEMCTL_BIN, "--no-block", "restart", AGENT_UNIT]
-    ]
-    assert len(restarts) == ROLLBACK_MAX_ATTEMPTS
+    assert executor.restarts == ROLLBACK_MAX_ATTEMPTS
     assert read_upgrade_state(state_dir)["error"]["code"] == "rollback_retry_limit"
+
+
+def test_exit_for_restart_exits_nonzero(monkeypatch: pytest.MonkeyPatch) -> None:
+    exited: list[int] = []
+    monkeypatch.setattr(upgrade_module.os, "_exit", exited.append)
+    upgrade_module._exit_for_restart()
+    assert exited == [1]
 
 
 def test_code_digest_covers_nested_manifest(tmp_path: Path) -> None:

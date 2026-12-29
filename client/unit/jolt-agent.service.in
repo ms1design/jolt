@@ -21,6 +21,9 @@ ExecStartPre=/bin/sh -c 'command -v nvidia-smi >/dev/null 2>&1 || exit 0; i=0; w
 # installer also applies it once at install time (root context).
 ExecStartPre=-/bin/sh -c '/usr/bin/sudo -n /usr/bin/chmod a+rX /sys/kernel/debug /sys/kernel/debug/tegra-host1x && /usr/bin/sudo -n /usr/bin/chmod -R a+rX /sys/kernel/debug/tegra-host1x/actmon'
 ExecStart=@OPT_ROOT@/current/venv/bin/jolt-agent serve --state-dir @STATE_DIR@
+# Restart=on-failure also carries the self-upgrade: the old process exits 1
+# after flipping current so systemd starts the new release without a racy
+# systemctl/polkit call inside its own cgroup.
 Restart=on-failure
 RestartSec=5
 

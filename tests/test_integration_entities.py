@@ -51,15 +51,16 @@ OPTIONS: dict[str, Any] = {"mode": "poll", "interval": 60}
 # entity, the jc switch and the power-mode select own that data now):
 # jtop: 49 registered; Spark: 18 registered (the DGX OS path never had the
 # trio, and the separate fan_speed sensor retired in favour of the native
-# read-only fan entities). The seven device-scoped token-economics sensors
+# read-only fan entities). The eight device-scoped token-economics sensors
 # (energy, joules_per_token, token_cost_local/cloud, savings rate/total,
-# spend_total) are default-enabled: jtop 49+7=56 registered, Spark 18+7=25.
+# spend_total, total_energy_cost) are default-enabled: jtop 49+8=57
+# registered, Spark 18+8=26.
 # Detail rows (per-core CPU, power rails, engine loads, codec blocks, EMC)
 # are opt-in now, while the single CPU frequency entity joins the enabled
-# set: jtop 45 enabled / 57 registered; Spark 23 enabled / 25 registered
+# set: jtop 46 enabled / 58 registered; Spark 24 enabled / 26 registered
 # (two per-core CPU rows disabled).
-ENABLED_COUNTS = {"jtop": 45, "spark": 23}
-REGISTERED_COUNTS = {"jtop": 57, "spark": 25}
+ENABLED_COUNTS = {"jtop": 46, "spark": 24}
+REGISTERED_COUNTS = {"jtop": 58, "spark": 26}
 
 # The telemetry platforms of this F2 matrix — the control platforms
 # (select/switch/fan/button/number) register alongside every entry, but

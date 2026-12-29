@@ -69,6 +69,7 @@ from .const import (
     CONF_CONTROLS_ENABLE,
     CONF_COST_TRACKING_ENABLED,
     CONF_DEVICE_ID,
+    CONF_EXTERNAL_ENERGY_ENTITY,
     CONF_FX_ENTITY,
     CONF_FX_RATE,
     CONF_INTERVAL,
@@ -448,6 +449,9 @@ def build_options_schema(
         ),
         CONF_FX_ENTITY: _entity_id_default(options, CONF_FX_ENTITY),
         CONF_FX_RATE: _optional_number(options, CONF_FX_RATE),
+        CONF_EXTERNAL_ENERGY_ENTITY: _entity_id_default(
+            options, CONF_EXTERNAL_ENERGY_ENTITY
+        ),
     }
     services = section(
         vol.Schema(
@@ -530,6 +534,13 @@ def build_options_schema(
                             mode=NumberSelectorMode.BOX,
                         )
                     ),
+                ),
+                vol.Optional(
+                    CONF_EXTERNAL_ENERGY_ENTITY,
+                    default=services_defaults[CONF_EXTERNAL_ENERGY_ENTITY],
+                ): vol.Any(
+                    None,
+                    EntitySelector({"domain": "sensor", "device_class": ["energy"]}),
                 ),
             }
         ),
@@ -748,6 +759,10 @@ def sanitize_options(
         new_options.pop(retired, None)
     entity = new_options.get(CONF_FX_ENTITY)
     new_options[CONF_FX_ENTITY] = entity.strip() if isinstance(entity, str) else ""
+    external = new_options.get(CONF_EXTERNAL_ENERGY_ENTITY)
+    new_options[CONF_EXTERNAL_ENERGY_ENTITY] = (
+        external.strip() if isinstance(external, str) else ""
+    )
 
     # the global proxy host is a FORM-ONLY key (the save path
     # routes it to the shared store — it never persists in entry options);

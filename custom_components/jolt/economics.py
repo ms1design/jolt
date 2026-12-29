@@ -83,11 +83,21 @@ Everything is derived from runtime data: no model names, ports, prices or
 counts are hardcoded; the units are physics (``JOULES_PER_KWH``) and the
 panel's own currency.
 
+Energy scope and split: ``energy_kwh`` integrates the onboard
+``power_total`` reading (module/GPU rails — not wall power). The raw
+``inference_kwh`` / ``idle_kwh`` accumulators classify that integral by the
+same flow-attribution boundary as spend and are maintained independently of
+price/cost-tracking; they conserve ``energy_kwh`` within a run.
+:meth:`TokenEconomics.energy_cost` prices any kWh basis at the current
+tariff for the optional full-cost-including-idle view — the token-marginal
+local cost is unchanged.
+
 Persistence: the three cumulative sensors (energy kWh, spend, savings) are
-``RestoreEntity`` entities whose raw accumulators (plus the per-model
-ledger) ride ``extra_restore_state_data``; the integration rehydrates the
-engine from HA's restore storage at setup and the values only ever grow
-within a run (total sensors).
+``RestoreEntity`` entities whose raw accumulators (including the raw
+inference/idle split, plus the per-model ledger) ride
+``extra_restore_state_data``; the integration rehydrates the engine from
+HA's restore storage at setup and the values only ever grow within a run
+(total sensors).
 
 Idle semantics: every rate/price view stays ``None`` while no tokens flow —
 ``unknown`` renders in the UI, because a 0 would lie in statistics (an idle
@@ -455,6 +465,11 @@ class TokenEconomics:
         self._proxy_host: str | None = None
         self._proxy_is_local: bool | None = None
         self._energy_kwh = 0.0
+        # Raw energy split (independent of price/cost-tracking): energy
+        # integrated while token flow was attributed to inference vs idle.
+        # The two together conserve ``_energy_kwh`` within a run.
+        self._inference_kwh = 0.0
+        self._idle_kwh = 0.0
         self._spend_total = 0.0
         self._spend_known = False
         self._savings_total = 0.0
@@ -561,6 +576,8 @@ class TokenEconomics:
         energy_kwh: float | None,
         spend_total: float | None,
         savings_total: float | None,
+        inference_kwh: float | None = None,
+        idle_kwh: float | None = None,
         model_saved: Mapping[str, Any] | None = None,
         model_local: Mapping[str, Any] | None = None,
         model_cloud: Mapping[str, Any] | None = None,
@@ -584,9 +601,48 @@ class TokenEconomics:
         value known. Restoring spend shifts an already-established pairing
         baseline by the same delta so rehydrated totals never leak into the
         next window's Δspend.
+
+        ``inference_kwh`` / ``idle_kwh`` are the raw energy split and are
+        only restored alongside a valid ``energy_kwh``. The split is
+        normalized to conserve ``energy_kwh`` exactly: a valid inference
+        value is clamped to ``[0, energy]`` and idle becomes its complement
+        (vice versa when only idle is present); an old blob with neither key
+        classifies the restored backlog as idle. The split accrues forward
+        from there.
         """
-        if energy_kwh is not None and math.isfinite(energy_kwh) and energy_kwh >= 0:
-            self._energy_kwh = energy_kwh
+        restored_energy = (
+            energy_kwh
+            if energy_kwh is not None and math.isfinite(energy_kwh) and energy_kwh >= 0
+            else None
+        )
+        if restored_energy is not None:
+            self._energy_kwh = restored_energy
+        restored_inference = (
+            inference_kwh
+            if inference_kwh is not None
+            and math.isfinite(inference_kwh)
+            and inference_kwh >= 0
+            else None
+        )
+        restored_idle = (
+            idle_kwh
+            if idle_kwh is not None and math.isfinite(idle_kwh) and idle_kwh >= 0
+            else None
+        )
+        if restored_energy is not None:
+            if restored_inference is not None:
+                inference = min(restored_inference, restored_energy)
+                self._inference_kwh = inference
+                self._idle_kwh = max(restored_energy - inference, 0.0)
+            elif restored_idle is not None:
+                idle = min(restored_idle, restored_energy)
+                self._idle_kwh = idle
+                self._inference_kwh = max(restored_energy - idle, 0.0)
+            else:
+                # Legacy blob: no split keys — keep the total conserved by
+                # classifying the restored backlog as idle.
+                self._inference_kwh = 0.0
+                self._idle_kwh = restored_energy
         if spend_total is not None and math.isfinite(spend_total) and spend_total >= 0:
             delta = spend_total - self._spend_total
             self._spend_total = spend_total
@@ -630,6 +686,8 @@ class TokenEconomics:
         )
         return {
             "energy_kwh": self._energy_kwh,
+            "inference_kwh": self._inference_kwh,
+            "idle_kwh": self._idle_kwh,
             "spend_total": self._spend_total if self._spend_known else None,
             "savings_total": self._savings_total if savings_known else None,
             "model_saved": dict(self._model_saved),
@@ -692,21 +750,33 @@ class TokenEconomics:
         self._last_power = None
         self._current_w = None
 
+    def _telemetry_state(self) -> tuple[Any, ...]:
+        """Everything an entity reads that ``note_telemetry`` may change."""
+        return (
+            self._device_ip,
+            self._current_w,
+            self._energy_kwh,
+            self._inference_kwh,
+            self._idle_kwh,
+            self._spend_total,
+            self._unattributed_kwh,
+        )
+
     def note_telemetry(self, sections: Mapping[str, Any] | None, now: float) -> bool:
         """One telemetry tick: right-endpoint energy integration + spend attribution.
 
         The energy integral uses the latest power-total W sample × elapsed
         interval (right-endpoint rectangle), matching the documented math.
-        Returns True when a value read by an entity changed (so a suppressed
-        equal-snapshot refresh can still nudge economics listeners).
+        The raw energy split (inference vs idle) is maintained regardless of
+        price/cost-tracking: energy integrated while token flow is attributed
+        to ``inference_kwh`` and idle energy to ``idle_kwh``; idle energy
+        pending the next measured window rides ``_unattributed_kwh`` and is
+        moved to inference when that window flushes (the same attribution
+        boundary as spend). Returns True when a value read by an entity
+        changed (so a suppressed equal-snapshot refresh can still nudge
+        economics listeners).
         """
-        before = (
-            self._device_ip,
-            self._current_w,
-            self._energy_kwh,
-            self._spend_total,
-            self._unattributed_kwh,
-        )
+        before = self._telemetry_state()
         if not isinstance(sections, Mapping):
             sections = {}
         self._device_ip = extract_device_ip(sections.get("board"))
@@ -714,50 +784,35 @@ class TokenEconomics:
         self._current_w = total_w
         if total_w is None:
             self._last_power = None
-            return before != (
-                self._device_ip,
-                self._current_w,
-                self._energy_kwh,
-                self._spend_total,
-                self._unattributed_kwh,
-            )
+            return before != self._telemetry_state()
         previous = self._last_power
         self._last_power = now
         if previous is None:
-            return before != (
-                self._device_ip,
-                self._current_w,
-                self._energy_kwh,
-                self._spend_total,
-                self._unattributed_kwh,
-            )
+            return before != self._telemetry_state()
         delta = now - previous
         if delta <= 0.0 or delta > MAX_INTEGRATION_GAP_SECONDS:
-            return before != (
-                self._device_ip,
-                self._current_w,
-                self._energy_kwh,
-                self._spend_total,
-                self._unattributed_kwh,
-            )
+            return before != self._telemetry_state()
         kwh = total_w * delta / JOULES_PER_KWH
         self._energy_kwh += kwh
-        if not (self.cost_tracking and self.price_per_kwh is not None):
+        priced = self.cost_tracking and self.price_per_kwh is not None
+        if not priced:
+            # Pending spend attribution is meaningless without a tariff:
+            # clear it so a later tariff never flushes pre-priced idle energy
+            # into spend. The raw split still classifies by flow state.
             self._unattributed_kwh = 0.0
-        elif self._tokens_flowing:
+        if self._tokens_flowing:
             # Inference attribution rides the current services window's token
             # flow, not an instantaneous rate or the pairing accumulator.
             # Display currency end-to-end.
-            self._spend_total += kwh * self.price_per_kwh
+            self._inference_kwh += kwh
+            if priced:
+                assert self.price_per_kwh is not None
+                self._spend_total += kwh * self.price_per_kwh
         else:
-            self._unattributed_kwh += kwh
-        return before != (
-            self._device_ip,
-            self._current_w,
-            self._energy_kwh,
-            self._spend_total,
-            self._unattributed_kwh,
-        )
+            self._idle_kwh += kwh
+            if priced:
+                self._unattributed_kwh += kwh
+        return before != self._telemetry_state()
 
     # -- services tick ---------------------------------------------------------
 
@@ -961,20 +1016,27 @@ class TokenEconomics:
         # preserved.
         all_measured = measured_count == metric_engines
         authoritative_idle = all_measured and not live_block_missing
-        if not self.cost_tracking or price is None:
+        split_before = (self._inference_kwh, self._idle_kwh)
+        if not configured:
             self._unattributed_kwh = 0.0
-            self._tokens_flowing = False
-        elif tokens_delta > 0.0 or live_active:
-            self._spend_total += self._unattributed_kwh * price
-            self._unattributed_kwh = 0.0
+        if tokens_delta > 0.0 or live_active:
+            if configured:
+                self._flush_unattributed(price)
+            else:
+                self._unattributed_kwh = 0.0
             self._tokens_flowing = True
         elif authoritative_idle:
             # Any still-pending window tokens flush pre-token energy before
             # the idle state closes the flow flag.
-            if self._win_tokens_pending > 0.0:
-                self._spend_total += self._unattributed_kwh * price
-            self._unattributed_kwh = 0.0
+            if configured and self._win_tokens_pending > 0.0:
+                self._flush_unattributed(price)
+            else:
+                self._unattributed_kwh = 0.0
             self._tokens_flowing = False
+        if split_before != (self._inference_kwh, self._idle_kwh):
+            consumed = True
+        # Flow tracking + the raw energy split are independent of price and
+        # cost-tracking; only the spend accrual inside the flush is priced.
         # A previously live-capable engine whose live block is missing cannot
         # prove idle: neither `_tokens_flowing` nor `_unattributed_kwh` changes
         # on this tick (pending energy flushes on tokens/completion or a real
@@ -987,6 +1049,22 @@ class TokenEconomics:
         if self._live.update_window(live_tokens_delta, self._spend_total, configured):
             consumed = True
         return consumed
+
+    def _flush_unattributed(self, price: float | None) -> None:
+        """Move pending idle energy to inference (and spend when priced).
+
+        The raw kWh split is maintained regardless of pricing; only the
+        money accrual is gated on ``price`` (already None when cost tracking
+        is off or the tariff is unresolved).
+        """
+        pending = self._unattributed_kwh
+        self._unattributed_kwh = 0.0
+        if pending <= 0.0:
+            return
+        self._idle_kwh = max(0.0, self._idle_kwh - pending)
+        self._inference_kwh += pending
+        if price is not None and self.cost_tracking:
+            self._spend_total += pending * price
 
     def _observe_live_sample(self, sample: _ServerSample) -> float:
         """Feed one normalised sample's live block (display-only path)."""
@@ -1537,6 +1615,36 @@ class TokenEconomics:
     @property
     def energy_kwh(self) -> float:
         return self._energy_kwh
+
+    @property
+    def inference_kwh(self) -> float:
+        """Raw energy attributed to token flow (price/cost-tracking independent)."""
+        return self._inference_kwh
+
+    @property
+    def idle_kwh(self) -> float:
+        """Raw energy integrated while no token flow was attributed."""
+        return self._idle_kwh
+
+    def energy_cost(self, kwh: float | None) -> float | None:
+        """Price a kWh quantity at the current tariff (full-cost view).
+
+        Shared single implementation for the ``total_energy_cost`` sensor:
+        passing the onboard integral yields the onboard full-cost basis,
+        passing an external meter's kWh yields the wall-total basis.
+        ``None`` while cost tracking is off, no tariff resolves, or the
+        quantity is missing/non-finite.
+        """
+        if (
+            not self.cost_tracking
+            or self.price_per_kwh is None
+            or kwh is None
+            or not math.isfinite(kwh)
+            or kwh < 0.0
+        ):
+            return None
+        total = kwh * self.price_per_kwh
+        return total if math.isfinite(total) else None
 
     @property
     def spend_total(self) -> float | None:

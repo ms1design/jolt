@@ -50,7 +50,7 @@
     </td>
     <td width="33%" valign="top">
       <h3>🔌&nbsp;Power & energy</h3>
-      <p><b>Every rail, separately.</b> Per-rail power in watts, total draw, and a real energy sensor that plugs into the HA Energy dashboard.</p><br />
+      <p><b>Every rail, separately.</b> Per-rail power in watts, onboard module/GPU total draw (not wall power), and a real energy sensor that plugs into the HA Energy dashboard; an optional external meter reports total wall usage.</p><br />
     </td>
     <td width="33%" valign="top">
       <h3>🛎️&nbsp;Full control room</h3>
@@ -64,7 +64,7 @@
     </td>
     <td width="33%" valign="top">
       <h3>💰&nbsp;Costs: local vs cloud</h3>
-      <p><b>Your-currency per 1M token, truthfully.</b> Live tokens/s, J/token and real-time local cost, with totals accrued — metered energy paired to the exact tokens it served, against the cloud price of the same token mix.</p><br />
+      <p><b>Your-currency per 1M token, truthfully.</b> Live tokens/s, J/token and real-time local cost, with totals accrued — metered onboard energy paired window-by-window to the token deltas measured at the engine scrape cadence (scrape-window granularity, not per-request), against the cloud price of the same token mix.</p><br />
     </td>
     <td width="33%" valign="top">
       <h3>🎛️&nbsp;Cards with an editor</h3>
@@ -211,14 +211,15 @@ The flagship question — *should this token have gone to the cloud?* — answer
 </table>
 
 > [!TIP]  
-> The energy price is **the HA Energy panel's**: price the device's grid entry once and every cost sensor follows. Cache-friendly by design — the parity basis is the same three-class model cloud vendors invoice with, so the comparison is apples-to-apples. The full derivation lives in [docs/token-economics.md](docs/token-economics.md).
+> The energy price is **the HA Energy panel's**: price the device's grid entry once and every cost sensor follows. Cache-friendly by design — the parity basis is the same three-class model cloud vendors invoice with, so the comparison is apples-to-apples. Power and energy default to the onboard module/GPU rails (not wall power); assign an external meter to expose wall total usage, and read `inference_kwh` / `idle_kwh` for the raw energy split. The full derivation lives in [docs/token-economics.md](docs/token-economics.md).
 
 | Sensor | Question it answers |
 | --- | --- |
 | `token_cost_local` | what did this window of tokens cost in energy (per Mtoken, your tariff) |
 | `token_cost_cloud` | what would the same token mix cost at blended cloud prices |
-| `token_savings_rate` | the live verdict — local minus cloud, per Mtoken |
+| `token_savings_rate` | the live verdict — cloud minus local, per Mtoken |
 | `token_savings_total` / `token_spend_total` | the running tallies, per model in attributes |
+| `total_energy_cost` / `external_energy` | full energy cost including idle / external meter total usage (optional meter option) |
 | `joules_per_token` | raw physics, no economics — the engineer's view |
 
 ### Automation Blueprints

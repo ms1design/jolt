@@ -45,6 +45,7 @@ from custom_components.jolt.api import JetsonApi
 from custom_components.jolt.const import (
     CONF_COST_TRACKING_ENABLED,
     CONF_DEVICE_ID,
+    CONF_EXTERNAL_ENERGY_ENTITY,
     CONF_FX_RATE,
     CONF_INTERVAL,
     CONF_LITELLM_ADMIN_KEY,
@@ -539,6 +540,9 @@ async def test_cumulative_totals_survive_restart(
     economics = await _accrue_cumulative_totals(hass, aioclient_mock, holder, entry)
     snapshot = economics.persisted_state()
     assert snapshot["energy_kwh"] > 0.0
+    assert snapshot["inference_kwh"] + snapshot["idle_kwh"] == pytest.approx(
+        snapshot["energy_kwh"]
+    )
     assert snapshot["spend_total"] is not None and snapshot["spend_total"] > 0.0
     assert snapshot["savings_total"] is not None
     assert MODEL in snapshot["model_saved"]
@@ -570,6 +574,13 @@ async def test_cumulative_totals_survive_restart(
     assert restored.restored_from_storage
     assert restored.energy_kwh == pytest.approx(snapshot["energy_kwh"], rel=0.05)
     payload = restored.persisted_state()
+    assert payload["inference_kwh"] + payload["idle_kwh"] == pytest.approx(
+        payload["energy_kwh"]
+    )
+    assert payload["inference_kwh"] == pytest.approx(
+        snapshot["inference_kwh"], rel=0.05
+    )
+    assert payload["idle_kwh"] == pytest.approx(snapshot["idle_kwh"], rel=0.05)
     assert payload["spend_total"] == pytest.approx(snapshot["spend_total"], rel=0.05)
     assert payload["savings_total"] == pytest.approx(
         snapshot["savings_total"], rel=0.05
@@ -2371,3 +2382,295 @@ async def test_setup_with_corrupted_huge_int_options_does_not_crash(
     assert resolve_services_interval(entry.options) == pytest.approx(60.0)
     assert resolve_metrics_interval(entry.options) == pytest.approx(5.0)
     assert resolve_check_interval(entry.options) == pytest.approx(21600.0)
+
+
+# ------------------------------------------ raw energy split + external meter --
+
+
+async def test_energy_sensor_exposes_raw_energy_split(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """``energy`` carries the raw inference/idle split independent of cost tracking."""
+    holder: dict[str, Any] = {"payload": services_payload(vllm_record())}
+    entry = await _setup(hass, aioclient_mock, holder)
+    economics = get_runtime_data(entry).economics
+    assert isinstance(economics, TokenEconomics)
+    economics.restore(
+        energy_kwh=5.0,
+        inference_kwh=3.25,
+        idle_kwh=1.75,
+        spend_total=0.0,
+        savings_total=0.0,
+    )
+    get_runtime_data(entry).coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+
+    energy = _state(hass, entry, "energy")
+    assert energy is not None
+    assert energy.attributes["inference_kwh"] == pytest.approx(3.25)
+    assert energy.attributes["idle_kwh"] == pytest.approx(1.75)
+    assert energy.attributes["inference_kwh"] + energy.attributes["idle_kwh"] == (
+        pytest.approx(5.0)
+    )
+
+    # Cost tracking off still exposes the raw kWh split.
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_COST_TRACKING_ENABLED: False},
+    )
+    await hass.async_block_till_done()
+    get_runtime_data(entry).coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    energy_off = _state(hass, entry, "energy")
+    assert energy_off is not None
+    assert energy_off.attributes["inference_kwh"] == pytest.approx(3.25)
+    assert energy_off.attributes["idle_kwh"] == pytest.approx(1.75)
+
+
+async def test_restore_energy_split_from_extra_data(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Setup-time restore rehydrates the split keys; old blobs stay compatible."""
+    holder: dict[str, Any] = {"payload": services_payload()}
+    entry = await _setup(hass, aioclient_mock, holder)
+    registry = _registry_entries(hass, entry)
+    reg = registry[f"{DEVICE_ID}-energy"]
+    assert reg.entity_id is not None and reg.id is not None
+    from custom_components.jolt import _restore_economics
+
+    restore_states = async_get_restore_state(hass).last_states_by_entity_registry_id
+    restore_states[reg.id] = StoredState(
+        State(reg.entity_id, "5.0"),
+        _EconomicsRestoreData(
+            {
+                "energy_kwh": 5.0,
+                "inference_kwh": 3.25,
+                "idle_kwh": 1.75,
+            }
+        ),
+        dt_util.utcnow(),
+        reg.id,
+    )
+    economics = TokenEconomics()
+    await _restore_economics(hass, entry, economics)
+    assert economics.energy_kwh == pytest.approx(5.0)
+    assert economics.inference_kwh == pytest.approx(3.25)
+    assert economics.idle_kwh == pytest.approx(1.75)
+
+    # Legacy blob (no split keys): the total restores and the backlog is idle.
+    restore_states[reg.id] = StoredState(
+        State(reg.entity_id, "4.0"), None, dt_util.utcnow(), reg.id
+    )
+    legacy = TokenEconomics()
+    await _restore_economics(hass, entry, legacy)
+    assert legacy.energy_kwh == pytest.approx(4.0)
+    assert legacy.inference_kwh == 0.0
+    assert legacy.idle_kwh == pytest.approx(4.0)
+
+    # State-attribute fallback (no extra data): the split attrs restore and
+    # are normalized against the quantized state total.
+    restore_states[reg.id] = StoredState(
+        State(
+            reg.entity_id,
+            "5.0",
+            {"inference_kwh": 3.25, "idle_kwh": 1.75},
+        ),
+        None,
+        dt_util.utcnow(),
+        reg.id,
+    )
+    from_attrs = TokenEconomics()
+    await _restore_economics(hass, entry, from_attrs)
+    assert from_attrs.energy_kwh == pytest.approx(5.0)
+    assert from_attrs.inference_kwh == pytest.approx(3.25)
+    assert from_attrs.idle_kwh == pytest.approx(1.75)
+
+    # Attribute fallback with independently quantized values: sum mismatch
+    # is normalized to conserve the energy total.
+    restore_states[reg.id] = StoredState(
+        State(
+            reg.entity_id,
+            "5.0",
+            {"inference_kwh": 3.3, "idle_kwh": 1.8},
+        ),
+        None,
+        dt_util.utcnow(),
+        reg.id,
+    )
+    quantized = TokenEconomics()
+    await _restore_economics(hass, entry, quantized)
+    assert quantized.inference_kwh == pytest.approx(3.3)
+    assert quantized.idle_kwh == pytest.approx(1.7)
+    assert quantized.inference_kwh + quantized.idle_kwh == pytest.approx(
+        quantized.energy_kwh
+    )
+
+
+async def test_total_energy_cost_view_and_missing_price(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """``total_energy_cost`` is unknown without a tariff, then prices all energy."""
+    holder: dict[str, Any] = {"payload": services_payload(vllm_record())}
+    entry = await _setup(hass, aioclient_mock, holder)
+    cost = _state(hass, entry, "total_energy_cost")
+    assert cost is not None and cost.state == "unknown"
+    assert cost.attributes["cost_basis"] == "onboard_power"
+
+    await _panel_price(hass, entry, number=3.6)
+    economics = get_runtime_data(entry).economics
+    assert isinstance(economics, TokenEconomics)
+    expected = economics.energy_kwh * 3.6
+    cost = _state(hass, entry, "total_energy_cost")
+    assert cost is not None and _float(cost) == pytest.approx(
+        round(expected, 4), abs=0.0001
+    )
+    assert cost.attributes["unit_of_measurement"] == economics.currency
+    assert economics.energy_cost(economics.energy_kwh) == pytest.approx(expected)
+
+    economics.restore(
+        energy_kwh=5.0,
+        inference_kwh=3.0,
+        idle_kwh=2.0,
+        spend_total=0.0,
+        savings_total=0.0,
+    )
+    get_runtime_data(entry).coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    cost = _state(hass, entry, "total_energy_cost")
+    assert cost is not None and _float(cost) == pytest.approx(5.0 * 3.6)
+
+
+async def test_external_energy_meter_exposes_total_usage(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A configured external meter feeds ``external_energy`` + ``total_energy_cost``."""
+    hass.states.async_set(
+        "sensor.wall_meter",
+        "12.5",
+        {"device_class": "energy", "unit_of_measurement": "kWh"},
+    )
+    holder: dict[str, Any] = {"payload": services_payload(vllm_record())}
+    entry = await _setup(
+        hass,
+        aioclient_mock,
+        holder,
+        options={CONF_EXTERNAL_ENERGY_ENTITY: "sensor.wall_meter"},
+    )
+    await _panel_price(hass, entry, number=3.6)
+
+    external = _state(hass, entry, "external_energy")
+    assert external is not None
+    assert _float(external) == pytest.approx(12.5)
+    assert external.attributes["unit_of_measurement"] == "kWh"
+    assert external.attributes["source_entity"] == "sensor.wall_meter"
+    cost = _state(hass, entry, "total_energy_cost")
+    assert cost is not None
+    assert _float(cost) == pytest.approx(12.5 * 3.6)
+    assert cost.attributes["cost_basis"] == "external_meter"
+    assert cost.attributes["source_entity"] == "sensor.wall_meter"
+
+    # Meter updates propagate and non-kWh units normalize to kWh.
+    hass.states.async_set(
+        "sensor.wall_meter",
+        "13000",
+        {"device_class": "energy", "unit_of_measurement": "Wh"},
+    )
+    await hass.async_block_till_done()
+    external = _state(hass, entry, "external_energy")
+    assert external is not None and _float(external) == pytest.approx(13.0)
+    assert external.attributes["source_unit"] == "Wh"
+    cost = _state(hass, entry, "total_energy_cost")
+    assert cost is not None and _float(cost) == pytest.approx(13.0 * 3.6)
+
+    # No fallback to onboard power while a configured meter is unreadable.
+    hass.states.async_remove("sensor.wall_meter")
+    await hass.async_block_till_done()
+    assert _state(hass, entry, "external_energy").state == "unknown"
+    assert _state(hass, entry, "total_energy_cost").state == "unknown"
+
+    # Non-energy / missing units degrade to unknown instead of raising.
+    hass.states.async_set(
+        "sensor.wall_meter", "42", {"device_class": "power", "unit_of_measurement": "W"}
+    )
+    await hass.async_block_till_done()
+    assert _state(hass, entry, "external_energy").state == "unknown"
+    assert _state(hass, entry, "total_energy_cost").state == "unknown"
+    hass.states.async_set("sensor.wall_meter", "42", {})
+    await hass.async_block_till_done()
+    assert _state(hass, entry, "external_energy").state == "unknown"
+
+
+async def test_external_meter_option_rebind_and_clear_lifecycle(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Changing/clearing the meter rebinds or removes the row and basis."""
+    hass.states.async_set(
+        "sensor.meter_a",
+        "12.5",
+        {"device_class": "energy", "unit_of_measurement": "kWh"},
+    )
+    hass.states.async_set(
+        "sensor.meter_b",
+        "20",
+        {"device_class": "energy", "unit_of_measurement": "kWh"},
+    )
+    holder: dict[str, Any] = {"payload": services_payload(vllm_record())}
+    entry = await _setup(
+        hass,
+        aioclient_mock,
+        holder,
+        options={CONF_EXTERNAL_ENERGY_ENTITY: "sensor.meter_a"},
+    )
+    await _panel_price(hass, entry, number=3.6)
+    assert _float(_state(hass, entry, "external_energy")) == pytest.approx(12.5)
+
+    # Rebind to meter B: the listener follows B, not A.
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_EXTERNAL_ENERGY_ENTITY: "sensor.meter_b"},
+    )
+    await hass.async_block_till_done()
+    external = _state(hass, entry, "external_energy")
+    assert external is not None and _float(external) == pytest.approx(20.0)
+    assert external.attributes["source_entity"] == "sensor.meter_b"
+    hass.states.async_set(
+        "sensor.meter_a",
+        "99",
+        {"device_class": "energy", "unit_of_measurement": "kWh"},
+    )
+    await hass.async_block_till_done()
+    assert _float(_state(hass, entry, "external_energy")) == pytest.approx(20.0)
+    hass.states.async_set(
+        "sensor.meter_b",
+        "21",
+        {"device_class": "energy", "unit_of_measurement": "kWh"},
+    )
+    await hass.async_block_till_done()
+    assert _float(_state(hass, entry, "external_energy")) == pytest.approx(21.0)
+
+    # Clear the option: the external row is removed (no ghost) and the cost
+    # basis reverts to the onboard integral.
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_EXTERNAL_ENERGY_ENTITY: ""},
+    )
+    await hass.async_block_till_done()
+    registry = _registry_entries(hass, entry)
+    assert f"{DEVICE_ID}-external_energy" not in registry
+    assert _state(hass, entry, "external_energy") is None
+    economics = get_runtime_data(entry).economics
+    assert isinstance(economics, TokenEconomics)
+    economics.restore(
+        energy_kwh=5.0,
+        inference_kwh=3.0,
+        idle_kwh=2.0,
+        spend_total=0.0,
+        savings_total=0.0,
+    )
+    get_runtime_data(entry).coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    cost = _state(hass, entry, "total_energy_cost")
+    assert cost is not None
+    assert cost.attributes["cost_basis"] == "onboard_power"
+    assert "source_entity" not in cost.attributes
+    assert _float(cost) == pytest.approx(5.0 * 3.6)

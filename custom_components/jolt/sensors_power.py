@@ -81,7 +81,7 @@ def _served_power_mode(data: AgentSnapshot | None) -> str | None:
 
 
 class PowerTotalSensor(JetsonSensor):
-    """Total power draw in W (power_total row)."""
+    """Onboard module/GPU power draw in W (power_total row; not wall power)."""
 
     history_len = 120  # sparkline ring
     _state_quantum = 0.01

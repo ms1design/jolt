@@ -41,12 +41,14 @@ from .sensors_core import (
 )
 from .sensors_economy import (
     EnergySensor,
+    ExternalEnergySensor,
     JoulesPerTokenSensor,
     TokenCostCloudSensor,
     TokenCostLocalSensor,
     TokenSavingsRateSensor,
     TokenSavingsTotalSensor,
     TokenSpendTotalSensor,
+    TotalEnergyCostSensor,
 )
 from .sensors_extract import (
     _core_frequencies,
@@ -129,6 +131,7 @@ def _desired_sensors(
     economics: TokenEconomics | None = None,
     *,
     existing: Mapping[str, JetsonSensor] | None = None,
+    external_energy_entity: str | None = None,
 ) -> dict[str, JetsonSensor]:
     """Build the entity set the current snapshot calls for, keyed by unique_id.
 
@@ -176,6 +179,19 @@ def _desired_sensors(
         add(TokenSavingsRateSensor, "token_savings_rate", economics=economics)
         add(TokenSavingsTotalSensor, "token_savings_total", economics=economics)
         add(TokenSpendTotalSensor, "token_spend_total", economics=economics)
+        add(
+            TotalEnergyCostSensor,
+            "total_energy_cost",
+            economics=economics,
+            external_entity=external_energy_entity,
+        )
+        if external_energy_entity:
+            add(
+                ExternalEnergySensor,
+                "external_energy",
+                economics=economics,
+                external_entity=external_energy_entity,
+            )
 
     cpu = _section(data, "cpu")
     if cpu is not None:
@@ -286,6 +302,7 @@ class _SensorSync:
         entry_id: str,
         add_entities: AddEntitiesCallback,
         economics: TokenEconomics | None = None,
+        external_energy_entity: str | None = None,
     ) -> None:
         """Capture the platform wiring for one config entry."""
         self._hass = hass
@@ -295,6 +312,7 @@ class _SensorSync:
         self._entry_id = entry_id
         self._add_entities = add_entities
         self._economics = economics
+        self._external_energy_entity = external_energy_entity
         self._entities: dict[str, JetsonSensor] = {}
         self._unsub: Callable[[], None] | None = None
         self._migrated = False
@@ -316,6 +334,7 @@ class _SensorSync:
         desired: set[str],
         *,
         has_snapshot: bool,
+        external_configured: bool,
     ) -> None:
         """One-time upgrade cleanup for the pre-1.0 renames/removals.
 
@@ -343,6 +362,11 @@ class _SensorSync:
           get ``suggested_display_precision=1`` patched into their registry
           options (HA only applies initial options at CREATION time; a
           user-set precision is never overwritten).
+        - ``external_energy`` registry rows survive a config-entry reload
+          with a fresh sync (empty ``_entities``) while the option is set;
+          clearing ``external_energy_entity`` explicitly removes the ghost
+          row. The configured check (not the snapshot-gated ``desired``
+          set) keeps the row intact through the fresh SSE data-less setup.
         """
         entries = async_entries_for_config_entry(registry, self._entry_id)
         identity = live_identity(self._coordinator, self._identity)
@@ -356,7 +380,10 @@ class _SensorSync:
                 "number",
             ) or (entry.entity_id is None):
                 continue
-            if entry.domain == "sensor" and _REMOVED_SENSOR_SUFFIX.search(unique_id):
+            if entry.domain == "sensor" and (
+                _REMOVED_SENSOR_SUFFIX.search(unique_id)
+                or (unique_id.endswith("-external_energy") and not external_configured)
+            ):
                 registry.async_remove(entry.entity_id)
             elif not has_snapshot:
                 continue
@@ -422,13 +449,19 @@ class _SensorSync:
             # Data-independent ghost cleanups still run and the always-
             # offered economics entities (fed by restored state) are created;
             # snapshot-gated migrations/entities wait for the first snapshot.
-            self._migrate_legacy_entries(registry, set(), has_snapshot=False)
+            self._migrate_legacy_entries(
+                registry,
+                set(),
+                has_snapshot=False,
+                external_configured=bool(self._external_energy_entity),
+            )
             desired = _desired_sensors(
                 self._coordinator,
                 self._device_id,
                 identity,
                 self._economics,
                 existing=self._entities,
+                external_energy_entity=self._external_energy_entity,
             )
             new_entities: list[JetsonSensor] = []
             for unique_id, entity in desired.items():
@@ -445,11 +478,17 @@ class _SensorSync:
             identity,
             self._economics,
             existing=self._entities,
+            external_energy_entity=self._external_energy_entity,
         )
 
         if not self._migrated:
             self._migrated = True
-            self._migrate_legacy_entries(registry, set(desired), has_snapshot=True)
+            self._migrate_legacy_entries(
+                registry,
+                set(desired),
+                has_snapshot=True,
+                external_configured=bool(self._external_energy_entity),
+            )
         self._purge_scaling_ghost(registry)
 
         new: list[JetsonSensor] = []

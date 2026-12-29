@@ -680,6 +680,8 @@ sn = "jolt-device-card", cn = "jolt-device-card-editor", ln = "custom:jolt-devic
 	fanSpeedFamily: "fan_speed",
 	llmFamily: "llm_",
 	energy: "energy",
+	externalEnergy: "external_energy",
+	totalEnergyCost: "total_energy_cost",
 	joulesPerToken: "joules_per_token",
 	tokenCostLocal: "token_cost_local",
 	tokenCostOwnedLegacy: "token_cost_owned",
@@ -2524,7 +2526,7 @@ var Z = {
 	cpu: "CPU utilization across all cores",
 	gpu: "GPU utilization as reported by the driver",
 	memory: "Memory share of the capacity the module reports",
-	power: "Instant total device power draw",
+	power: "Instant onboard module/GPU power draw (not wall power)",
 	temp: "Zone temperature from the onboard thermal sensors",
 	gpuTemp: "GPU temperature from the onboard thermal sensor",
 	cpuTemp: "CPU temperature from the onboard thermal sensor",
@@ -2672,6 +2674,8 @@ function ac(e, t, n) {
 			else if (r.startsWith(m.engineFamily) && r.endsWith(m.engineTail)) a.engines.push(n);
 			else if (r.startsWith(m.codecFamily) && r.endsWith(m.codecTail)) a.codecUtilization.push(n);
 			else if (r === m.energy && !a.energy) a.energy = n;
+			else if (r === m.externalEnergy && !a.externalEnergy) a.externalEnergy = n;
+			else if (r === m.totalEnergyCost && !a.totalEnergyCost) a.totalEnergyCost = n;
 			else if (r === m.joulesPerToken && !a.joulesPerToken) a.joulesPerToken = n;
 			else if (r === m.tokenCostLocal && !a.tokenCostLocal) a.tokenCostLocal = n;
 			else if (r === m.tokenCostOwnedLegacy && !a.tokenCostLocal && f === void 0) f = n;
@@ -3514,7 +3518,7 @@ var id = class extends ed {
 					label: "PWR",
 					value: H(e),
 					fraction: e === null ? null : e / this._powerEnvelope(t),
-					title: "Summed whole-board power across member devices",
+					title: "Summed onboard module/GPU power across member devices (not wall power)",
 					entityId: n?.entity_id,
 					onClick: () => this._moreInfo(n?.entity_id)
 				};
@@ -3557,7 +3561,7 @@ var id = class extends ed {
 			r.push(Y("members", J.devices, "Members", `${e.members.length} devices`, A`${i}`, void 0, this._panelState("members").open, this._panelState("members").onToggle));
 		}
 		let i = this._finite(e.gpuPower), a = this._finite(e.cpuPower), o = this._finite(e.power) ?? i, s = this._displayedPowerEntity(e), c = [];
-		if (s !== void 0 && c.push(X("Total power", H(o), () => this._moreInfo(s.entity_id), void 0, "Summed whole-board power across member devices — opens the displayed aggregate power entity", s.entity_id, "Open total power aggregate details")), i !== null && e.gpuPower !== void 0) {
+		if (s !== void 0 && c.push(X("Total power", H(o), () => this._moreInfo(s.entity_id), void 0, "Summed onboard module/GPU power across member devices (not wall power) — opens the displayed aggregate power entity", s.entity_id, "Open onboard power aggregate details")), i !== null && e.gpuPower !== void 0) {
 			let t = e.gpuPower;
 			c.push(X("GPU power", H(i), () => this._moreInfo(t.entity_id), void 0, "Aggregate GPU-rail power across member devices — opens the gpu_power aggregate", t.entity_id, "Open GPU power aggregate details"));
 		}
@@ -3568,8 +3572,8 @@ var id = class extends ed {
 		if (c.length > 0 && t("power")) {
 			let e = H(o), t = s === void 0 ? void 0 : {
 				entityId: s.entity_id,
-				title: "Summed whole-board power across member devices — opens the displayed aggregate power entity",
-				ariaLabel: `Open total power aggregate details: ${e}`,
+				title: "Summed onboard module/GPU power across member devices (not wall power) — opens the displayed aggregate power entity",
+				ariaLabel: `Open onboard power aggregate details: ${e}`,
 				onClick: () => this._moreInfo(s.entity_id)
 			};
 			r.push(Y("power", J.power, "Power", e, c.length > 1 ? c : c[0], void 0, this._panelState("power").open, this._panelState("power").onToggle, t));
@@ -4377,8 +4381,8 @@ var nf = class extends ed {
       </button>`;
 		};
 		return A`<div class="inf-footer" data-inference-footer>
-      ${c("joules", J.bolt, "J/t", n === null ? "–" : G(n, 3), "Energy per token: instant device power draw ÷ token throughput", n === null, e.joulesPerToken)}
-      ${c("local", J.coins, "local", r === null ? "–" : W(G(r, 3), s), "Marginal energy cost per 1M tokens from your Energy-panel price", r === null, e.tokenCostLocal)}
+      ${c("joules", J.bolt, "J/t", n === null ? "–" : G(n, 3), "Energy per token: instant onboard power draw ÷ token throughput", n === null, e.joulesPerToken)}
+      ${c("local", J.coins, "local", r === null ? "–" : W(G(r, 3), s), "Marginal energy cost per 1M tokens from your Energy-panel tariff (excludes the idle baseline)", r === null, e.tokenCostLocal)}
       ${c("cloud", J.cloud, "cloud", i === null ? "–" : W(G(i, 3), s), "litellm tariff parity for the same mix (cached tokens at the cloud cache rate)", i === null, e.tokenCostCloud)}
       ${c("saved", J.savings, "saved", a === null ? "–" : W(G(a, 2), s), "cloud − local, accrued over served tokens in token_savings_total", a === null, e.tokenSavingsTotal)}
     </div>`;
@@ -4423,15 +4427,22 @@ var nf = class extends ed {
     </button>`, o = [], s = (e, n, r, i, s) => {
 			i !== void 0 && o.push(a(e, n, r, s(t(i)), i));
 		};
-		s("local", "local", "Marginal energy cost per 1M tokens from your Energy-panel price", e.tokenCostLocal, (e) => e === null ? "—" : W(G(e, 3), i)), s("cloud", "cloud", "litellm tariff parity for the same mix (cached tokens at the cloud cache rate)", e.tokenCostCloud, (e) => e === null ? "—" : W(G(e, 3), i)), s("saved rate", "saved rate", "cloud minus local per 1M tokens — the instantaneous savings rate", e.tokenSavingsRate, (e) => e === null ? "—" : W(G(e, 3), i)), s("saved total", "saved total", "cloud minus local accrued over served tokens; restored across restarts", e.tokenSavingsTotal, (e) => e === null ? "—" : W(G(e, 2), i)), s("spent", "spent", "Energy money spent while serving tokens", e.tokenSpendTotal, (e) => e === null ? "—" : W(G(e, 2), i)), s("energy", "energy", "Device energy integrated from the power draw, in kWh", e.energy, (e) => e === null ? "—" : `${G(e, 3)} kWh`);
-		let c = n?.attributes?.per_model, l = (typeof c == "object" && c ? Object.entries(c) : []).map(([e, t]) => ({
+		s("local", "local", "Marginal energy cost per 1M tokens from your Energy-panel price", e.tokenCostLocal, (e) => e === null ? "—" : W(G(e, 3), i)), s("cloud", "cloud", "litellm tariff parity for the same mix (cached tokens at the cloud cache rate)", e.tokenCostCloud, (e) => e === null ? "—" : W(G(e, 3), i)), s("saved rate", "saved rate", "cloud minus local per 1M tokens — the instantaneous savings rate", e.tokenSavingsRate, (e) => e === null ? "—" : W(G(e, 3), i)), s("saved total", "saved total", "cloud minus local accrued over served tokens; restored across restarts", e.tokenSavingsTotal, (e) => e === null ? "—" : W(G(e, 2), i)), s("spent", "spent", "Energy money spent while serving tokens", e.tokenSpendTotal, (e) => e === null ? "—" : W(G(e, 2), i)), s("energy", "energy", "Onboard module/GPU energy integrated from the power draw (not wall power), in kWh", e.energy, (e) => e === null ? "—" : `${G(e, 3)} kWh`);
+		let c = (t, n, r, i) => {
+			let s = e.energy;
+			if (s === void 0) return;
+			let c = s.attributes?.[i], l = typeof c == "number" && Number.isFinite(c) ? c : null;
+			o.push(a(t, n, r, l === null ? "—" : `${G(l, 3)} kWh`, s));
+		};
+		c("inference energy", "inference energy", "Onboard energy integrated while tokens were flowing — the raw inference share (scrape-window granularity)", "inference_kwh"), c("idle energy", "idle energy", "Onboard energy integrated while no token flow was attributed — the raw idle share", "idle_kwh"), s("energy cost", "energy cost", "Full energy cost at the current tariff, including idle — not the token-marginal local cost", e.totalEnergyCost, (e) => e === null ? "—" : W(G(e, 2), i)), s("total usage", "total usage", "External energy meter total usage in kWh (source entity in the state attributes)", e.externalEnergy, (e) => e === null ? "—" : `${G(e, 3)} kWh`);
+		let l = n?.attributes?.per_model, u = (typeof l == "object" && l ? Object.entries(l) : []).map(([e, t]) => ({
 			name: e,
 			label: ti(e, t.display_name),
 			saved: typeof t.saved_total == "number" && Number.isFinite(t.saved_total) ? t.saved_total : null,
 			tokens: typeof t.tokens == "number" && Number.isFinite(t.tokens) ? t.tokens : null
-		})).sort((e, t) => e.saved === null && t.saved === null ? e.name.localeCompare(t.name) : e.saved === null ? 1 : t.saved === null ? -1 : t.saved - e.saved || e.name.localeCompare(t.name)), u = l.length === 0 ? M : A`<div class="model-ledger" data-model-ledger>
+		})).sort((e, t) => e.saved === null && t.saved === null ? e.name.localeCompare(t.name) : e.saved === null ? 1 : t.saved === null ? -1 : t.saved - e.saved || e.name.localeCompare(t.name)), d = u.length === 0 ? M : A`<div class="model-ledger" data-model-ledger>
             <div class="ledger-head"><span>model</span><span>tokens</span><span>saved</span></div>
-            ${l.slice(0, 12).map((e) => A`<button
+            ${u.slice(0, 12).map((e) => A`<button
                 type="button"
                 class="ledger-row"
                 data-entity-id=${n?.entity_id ?? M}
@@ -4446,7 +4457,7 @@ var nf = class extends ed {
                   >${e.saved === null ? "—" : W(G(e.saved, 2), i)}</span
                 >
               </button>`)}
-            ${l.length > 12 ? A`<div class="ledger-more">+${l.length - 12} more</div>` : M}
+            ${u.length > 12 ? A`<div class="ledger-more">+${u.length - 12} more</div>` : M}
           </div>`;
 		if (![
 			e.tokenCostLocal,
@@ -4454,15 +4465,17 @@ var nf = class extends ed {
 			e.tokenSavingsRate,
 			e.tokenSavingsTotal,
 			e.tokenSpendTotal,
-			e.energy
+			e.energy,
+			e.totalEnergyCost,
+			e.externalEnergy
 		].some((e) => e !== void 0)) return M;
-		let d = e.tokenSavingsTotal, f = d === void 0 ? "—" : `Saved ${t(d) === null ? "—" : W(G(t(d), 2), i)}`, p = d === void 0 ? void 0 : {
-			entityId: d.entity_id,
+		let f = e.tokenSavingsTotal, p = f === void 0 ? "—" : `Saved ${t(f) === null ? "—" : W(G(t(f), 2), i)}`, m = f === void 0 ? void 0 : {
+			entityId: f.entity_id,
 			title: "Cloud minus local accrued over served tokens; restored across restarts — opens the token_savings_total entity",
-			ariaLabel: `Open token savings total details: ${f}`,
-			onClick: () => this._moreInfo(d.entity_id)
+			ariaLabel: `Open token savings total details: ${p}`,
+			onClick: () => this._moreInfo(f.entity_id)
 		};
-		return Y("costs", J.receipt, "Costs", f, A`${o}${u}`, this._chartFor("costs", e), this._panelState("costs").open, this._panelState("costs").onToggle, p);
+		return Y("costs", J.receipt, "Costs", p, A`${o}${d}`, this._chartFor("costs", e), this._panelState("costs").open, this._panelState("costs").onToggle, m);
 	}
 	_sectionOrder() {
 		return Array.isArray(this._config.sections) ? [...new Set(this._config.sections)].filter((e) => ir.includes(e)) : [...ir];

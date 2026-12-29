@@ -32,6 +32,7 @@ from custom_components.jolt.const import (
     CONF_CONTROLS_DISABLED,
     CONF_CONTROLS_ENABLE,
     CONF_COST_TRACKING_ENABLED,
+    CONF_EXTERNAL_ENERGY_ENTITY,
     CONF_FX_ENTITY,
     CONF_FX_RATE,
     CONF_INTERVAL,
@@ -145,6 +146,7 @@ async def test_options_defaults_match_the_table_and_advanced_collapses(
         CONF_COST_TRACKING_ENABLED: True,
         CONF_FX_ENTITY: None,
         CONF_FX_RATE: None,
+        CONF_EXTERNAL_ENERGY_ENTITY: None,
     }
     assert _defaults(sections["updates"].schema) == {
         CONF_UPDATE_CHANNEL: UPDATE_CHANNEL_STABLE,
@@ -315,6 +317,7 @@ async def test_options_section_markers_seed_nested_defaults(
             CONF_COST_TRACKING_ENABLED: True,
             CONF_FX_ENTITY: None,
             CONF_FX_RATE: None,
+            CONF_EXTERNAL_ENERGY_ENTITY: None,
         },
         "updates": {
             CONF_UPDATE_CHANNEL: UPDATE_CHANNEL_STABLE,
@@ -390,6 +393,16 @@ def test_options_schema_clamps_per_table() -> None:
             services({CONF_SERVICES_SCAN_INTERVAL: bad})
     with pytest.raises(vol.Invalid):
         telemetry({CONF_TELEMETRY_SECTIONS: ["cpu", "bogus"]})
+    assert (
+        services({CONF_EXTERNAL_ENERGY_ENTITY: "sensor.wall_meter"})[
+            CONF_EXTERNAL_ENERGY_ENTITY
+        ]
+        == "sensor.wall_meter"
+    )
+    assert (
+        services({CONF_EXTERNAL_ENERGY_ENTITY: None})[CONF_EXTERNAL_ENERGY_ENTITY]
+        is None
+    )
 
     # In-range values pass through, numbers coerced to float.
     assert advanced({CONF_STREAM_INTERVAL: 2.5})[CONF_STREAM_INTERVAL] == 2.5
@@ -433,6 +446,7 @@ def test_sanitize_options_merges_filters_and_drops_actions() -> None:
         "cluster_confirm": "peer-id",
         CONF_CLUSTER_FORCE_SOLO: True,
         CONF_FX_ENTITY: None,  # an emptied EntitySelector arrives as None
+        CONF_EXTERNAL_ENERGY_ENTITY: None,
     }
 
     out = sanitize_options(current, submitted)
@@ -449,6 +463,7 @@ def test_sanitize_options_merges_filters_and_drops_actions() -> None:
         assert retired not in out
     # The FX entity normalizes like the other EntitySelector fields.
     assert out[CONF_FX_ENTITY] == ""
+    assert out[CONF_EXTERNAL_ENERGY_ENTITY] == ""
     # the global host is form-only (routes to the store) and the
     # source selector normalizes to a known choice.
     assert CONF_LITELLM_HOST not in out

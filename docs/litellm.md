@@ -78,7 +78,7 @@ Configure these in the device entry under **Options → Inference services**:
 | `model_name` | `per_model` row and token-counter match. |
 | `litellm_params.api_base` | Local vs remote attribution. |
 
-`token_cost_cloud` is the blended cloud cost for locally attributed models, weighted by actual token mix and converted to the Energy panel's display currency. `token_cost_local` and `token_spend_total` come from metered energy. `token_savings_rate` and `token_savings_total` are cloud minus local.
+`token_cost_cloud` is the blended cloud cost for locally attributed models, weighted by actual token mix and converted to the Energy panel's display currency. `token_cost_local` and `token_spend_total` come from metered onboard energy (module/GPU rails, not wall power; token attribution is at the metrics scrape-window cadence). `token_savings_rate` and `token_savings_total` are cloud minus local. The optional `external_energy_entity` option adds total wall-usage reporting (`external_energy`, `total_energy_cost`) without changing the token-marginal local cost.
 
 ## When pricing is unavailable
 

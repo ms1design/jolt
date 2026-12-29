@@ -28,6 +28,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.jolt import get_runtime_data
 from custom_components.jolt.const import (
     CONF_DEVICE_ID,
+    CONF_EXTERNAL_ENERGY_ENTITY,
     CONF_LITELLM_ADMIN_KEY,
     CONF_METRICS_INTERVAL,
     CONF_MODE,
@@ -239,9 +240,17 @@ async def test_sse_stream_updates_entities_end_to_end(
 
 
 async def test_notice_frame_refreshes_identity_and_device(
-    hass: HomeAssistant, agent: _AgentServer
+    hass: HomeAssistant, agent: _AgentServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A ``notice`` frame re-reads /identity; runtime data + device follow."""
+
+    # The degraded setup identity makes the first refresh schedule a
+    # capability reload; isolate this test from the reload by stubbing it
+    # (capability-reload behavior is covered in test_t08_identity_device_info).
+    async def _fake_reload(_entry_id: str) -> bool:
+        return True
+
+    monkeypatch.setattr(hass.config_entries, "async_reload", _fake_reload)
     agent.identity_fail_first = True  # the setup identity fetch degrades to {}
     agent.frames = [
         HELLO_FRAME,
@@ -275,6 +284,7 @@ async def test_notice_frame_refreshes_identity_and_device(
             and agent.identity_calls == 3
         )
     )
+    await hass.async_block_till_done()
     runtime = get_runtime_data(entry)
     assert runtime.identity["module"] == IDENTITY_PAYLOAD["module"]
     assert agent.identity_calls == 3
@@ -376,6 +386,39 @@ async def test_fresh_sse_setup_defers_migrations_and_entities_to_first_frame(
     assert after[f"{DEVICE_ID}-fan_pwmfan1"].entity_id is not None
     assert after[f"{DEVICE_ID}-gpu_scaling_3d"].entity_id is not None
     assert f"{DEVICE_ID}-disk_usage_0" not in after
+
+
+async def test_fresh_sse_setup_preserves_configured_external_energy_row(
+    hass: HomeAssistant, agent: _AgentServer
+) -> None:
+    """Data-less SSE setup keeps a configured external-energy registry row."""
+    agent.hold_open = True
+    agent.release = asyncio.Event()
+    entry = _make_entry(
+        agent, options={CONF_EXTERNAL_ENERGY_ENTITY: "sensor.wall_meter"}
+    )
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    pre = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{DEVICE_ID}-external_energy",
+        config_entry=entry,
+        suggested_object_id="custom_wall_energy",
+    )
+    assert pre.entity_id == "sensor.custom_wall_energy"
+    registry.async_update_entity(
+        pre.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+    )
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert get_runtime_data(entry).coordinator.data is None
+
+    survived = _registry_entries(hass, entry).get(f"{DEVICE_ID}-external_energy")
+    assert survived is not None
+    assert survived.entity_id == "sensor.custom_wall_energy"
+    assert survived.disabled_by is er.RegistryEntryDisabler.USER
 
 
 async def test_sse_reconnect_re_pushes_services_options(

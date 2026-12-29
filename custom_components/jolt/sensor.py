@@ -22,8 +22,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.entity_registry import async_get as async_get_entity_registry
 
-from . import get_runtime_data
+from . import _option_str, get_runtime_data
 from .cluster import ClusterEntitySync, ClusterHub
+from .const import CONF_EXTERNAL_ENERGY_ENTITY
 from .entity import host_prefixed_add
 from .sensor_base import JetsonSensor
 from .sensor_sync import _desired_sensors, _scaling_served, _SensorSync
@@ -42,11 +43,13 @@ from .sensors_core import (
 )
 from .sensors_economy import (
     EnergySensor,
+    ExternalEnergySensor,
     TokenCostCloudSensor,
     TokenCostLocalSensor,
     TokenSavingsRateSensor,
     TokenSavingsTotalSensor,
     TokenSpendTotalSensor,
+    TotalEnergyCostSensor,
     _EconomicsSensor,
     _MoneySensor,
 )
@@ -82,6 +85,7 @@ async def async_setup_entry(
     """Set up Jetson sensors from a config entry."""
     runtime = get_runtime_data(entry)
     async_add_entities = host_prefixed_add("sensor", runtime, async_add_entities)
+    external_entity = _option_str(entry.options.get(CONF_EXTERNAL_ENERGY_ENTITY))
     sync = _SensorSync(
         hass,
         runtime.coordinator,
@@ -90,6 +94,7 @@ async def async_setup_entry(
         entry.entry_id,
         async_add_entities,
         economics=runtime.economics,
+        external_energy_entity=external_entity,
     )
     sync.subscribe()
     entry.async_on_unload(sync.disable)
@@ -130,6 +135,7 @@ __all__ = [
     "EmcUtilizationSensor",
     "EnergySensor",
     "EngineLoadSensor",
+    "ExternalEnergySensor",
     "FanRecord",
     "FanSpeedSensor",
     "GpuFrequencySensor",
@@ -149,6 +155,7 @@ __all__ = [
     "TokenSavingsRateSensor",
     "TokenSavingsTotalSensor",
     "TokenSpendTotalSensor",
+    "TotalEnergyCostSensor",
     "UptimeSensor",
     "_EconomicsSensor",
     "_MoneySensor",

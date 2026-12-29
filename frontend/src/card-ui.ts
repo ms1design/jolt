@@ -2175,7 +2175,7 @@ export const TIPS = {
   cpu: "CPU utilization across all cores",
   gpu: "GPU utilization as reported by the driver",
   memory: "Memory share of the capacity the module reports",
-  power: "Instant total device power draw",
+  power: "Instant onboard module/GPU power draw (not wall power)",
   temp: "Zone temperature from the onboard thermal sensors",
   gpuTemp: "GPU temperature from the onboard thermal sensor",
   cpuTemp: "CPU temperature from the onboard thermal sensor",

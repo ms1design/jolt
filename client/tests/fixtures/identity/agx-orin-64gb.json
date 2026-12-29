@@ -1,6 +1,6 @@
 {
-  "agent": "0.1.8",
-  "agent_semver": "0.1.8",
+  "agent": "0.1.9",
+  "agent_semver": "0.1.9",
   "module": "NVIDIA Jetson AGX Orin (64GB ram)",
   "model": "p3701-0005",
   "p_number": "p3701-0005",

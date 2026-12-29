@@ -1,6 +1,6 @@
 {
-  "agent": "0.1.8",
-  "agent_semver": "0.1.8",
+  "agent": "0.1.9",
+  "agent_semver": "0.1.9",
   "module": "NVIDIA Jetson Orin Nano (8GB ram)",
   "model": "p3767-0003",
   "p_number": "p3767-0003",

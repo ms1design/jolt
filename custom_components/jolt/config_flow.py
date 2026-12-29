@@ -372,7 +372,8 @@ def build_options_schema(
     cluster) plus ONE collapsed Advanced section (transport mode +
     intervals, request timeouts, the update knobs, logging, control
     overrides, force-solo). Bounds are fixed: stream
-    0.5–60 s, poll floor 2 s, services scan 30–600 s, timeouts 1–60 s.
+    1–60 s (default 2 s), poll floor 2 s, services scan 30–600 s, timeouts
+    1–60 s.
     Every default is the CURRENT option value (or the documented default),
     so a no-op save round-trips the entry unchanged.
 
@@ -761,7 +762,7 @@ def sanitize_options(
 class JetsonConfigFlow(ConfigFlow, domain=DOMAIN):
     """Manual add, mDNS discovery and reauth for one Jetson / DGX Spark."""
 
-    VERSION = 1
+    VERSION = 2
 
     # Discovery carry-over between the zeroconf step and its confirm form.
     _discovery_host: str = ""

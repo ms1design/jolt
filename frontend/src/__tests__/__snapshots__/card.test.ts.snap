@@ -172,12 +172,12 @@ exports[`state matrix (chip default) > offline: availability flips, controls dis
       <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
       <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span>
       <span class="panel-label"><!--?lit-->CPU &amp; GPU clocks</span>
-      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_governor" title="CPU frequency from the CPU governor sensor — opens the CPU governor entity" aria-label="Open CPU governor details: 2601 MHz"><!--?lit-->2601 MHz</button>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_frequency" title="CPU frequency sensor — opens the CPU frequency entity" aria-label="Open CPU frequency details: 2601 MHz"><!--?lit-->2601 MHz</button>
     </summary>
     <div class="panel-body">
       <!--?lit-->
-      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Fastest per-core frequency from the CPU governor sensor's frequencies attribute — opens the CPU governor entity" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_governor" aria-label="CPU frequency from the CPU governor sensor — opens the CPU governor entity">
-    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->CPU freq (governor)</span><span class="rval mono"><!--?lit-->2601 MHz</span>
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Fastest CPU core frequency — opens the CPU frequency entity" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_frequency" aria-label="CPU frequency sensor — opens the CPU frequency entity">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->CPU freq</span><span class="rval mono"><!--?lit-->2601 MHz</span>
   </button><!----><!----><button type="button" class="row" title="GPU frequency as reported by the clock subsystem — opens the GPU frequency entity" data-entity-id="sensor.jetson_orin_nx_16gb_gpu_frequency">
     <!--?lit--><!--?--><span class="rlabel"><!--?lit-->GPU freq</span><span class="rval mono"><!--?lit-->1575 MHz</span>
   </button><!----><!----><div class="row" title="The jetson_clocks locked-frequency performance switch">
@@ -334,12 +334,12 @@ exports[`state matrix (chip default) > online: hero + mini-stats + sections + ke
       <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
       <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span>
       <span class="panel-label"><!--?lit-->CPU &amp; GPU clocks</span>
-      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_governor" title="CPU frequency from the CPU governor sensor — opens the CPU governor entity" aria-label="Open CPU governor details: 2601 MHz"><!--?lit-->2601 MHz</button>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_frequency" title="CPU frequency sensor — opens the CPU frequency entity" aria-label="Open CPU frequency details: 2601 MHz"><!--?lit-->2601 MHz</button>
     </summary>
     <div class="panel-body">
       <!--?lit-->
-      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Fastest per-core frequency from the CPU governor sensor's frequencies attribute — opens the CPU governor entity" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_governor" aria-label="CPU frequency from the CPU governor sensor — opens the CPU governor entity">
-    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->CPU freq (governor)</span><span class="rval mono"><!--?lit-->2601 MHz</span>
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Fastest CPU core frequency — opens the CPU frequency entity" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_frequency" aria-label="CPU frequency sensor — opens the CPU frequency entity">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->CPU freq</span><span class="rval mono"><!--?lit-->2601 MHz</span>
   </button><!----><!----><button type="button" class="row" title="GPU frequency as reported by the clock subsystem — opens the GPU frequency entity" data-entity-id="sensor.jetson_orin_nx_16gb_gpu_frequency">
     <!--?lit--><!--?--><span class="rlabel"><!--?lit-->GPU freq</span><span class="rval mono"><!--?lit-->1575 MHz</span>
   </button><!----><!----><div class="row" title="The jetson_clocks locked-frequency performance switch">
@@ -514,12 +514,12 @@ exports[`variants > compact: hero + kebab, no data surface 1`] = `
       <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
       <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span>
       <span class="panel-label"><!--?lit-->CPU &amp; GPU clocks</span>
-      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_governor" title="CPU frequency from the CPU governor sensor — opens the CPU governor entity" aria-label="Open CPU governor details: 2601 MHz"><!--?lit-->2601 MHz</button>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_frequency" title="CPU frequency sensor — opens the CPU frequency entity" aria-label="Open CPU frequency details: 2601 MHz"><!--?lit-->2601 MHz</button>
     </summary>
     <div class="panel-body">
       <!--?lit-->
-      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Fastest per-core frequency from the CPU governor sensor's frequencies attribute — opens the CPU governor entity" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_governor" aria-label="CPU frequency from the CPU governor sensor — opens the CPU governor entity">
-    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->CPU freq (governor)</span><span class="rval mono"><!--?lit-->2601 MHz</span>
+      <!--?lit--><!--?lit--><!----><button type="button" class="row" title="Fastest CPU core frequency — opens the CPU frequency entity" data-entity-id="sensor.jetson_orin_nx_16gb_cpu_frequency" aria-label="CPU frequency sensor — opens the CPU frequency entity">
+    <!--?lit--><!--?--><span class="rlabel"><!--?lit-->CPU freq</span><span class="rval mono"><!--?lit-->2601 MHz</span>
   </button><!----><!----><button type="button" class="row" title="GPU frequency as reported by the clock subsystem — opens the GPU frequency entity" data-entity-id="sensor.jetson_orin_nx_16gb_gpu_frequency">
     <!--?lit--><!--?--><span class="rlabel"><!--?lit-->GPU freq</span><span class="rval mono"><!--?lit-->1575 MHz</span>
   </button><!----><!----><div class="row" title="The jetson_clocks locked-frequency performance switch">

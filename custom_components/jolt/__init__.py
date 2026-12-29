@@ -59,6 +59,7 @@ from .fx import FxRate, FxResolver
 from .images import register_image_routes
 from .litellm import fetch_model_info
 from .litellm_settings import EffectiveLitellm, LitellmSettings, effective_for_entry
+from .sensors_extract import clear_extract_cache
 from .services_coordinator import (
     ServicesCoordinator,
     ServicesSnapshot,
@@ -225,25 +226,50 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # idempotent but chatty per tick).
     issue_state: dict[str, bool] = {}
 
+    last_tick_key: dict[str, tuple[bool, int]] = {}
+
     @callback
     def _telemetry_tick() -> None:
         data = coordinator.data
-        if data is None or not coordinator.available:
+        available = data is not None and coordinator.available
+        # One accepted sample reaches this function from both the listener
+        # (snapshot/availability change) and the accepted-sample hook
+        # (identical-snapshot refresh): dedupe on the accepted-sample
+        # sequence (NOT the timestamp — frozen/identical timestamps still
+        # represent distinct refreshes that may carry a new panel price).
+        key = (available, coordinator.accepted_seq)
+        if last_tick_key.get("key") == key:
+            return
+        last_tick_key["key"] = key
+        stamp = coordinator.last_snapshot_monotonic if available else None
+        if not available or stamp is None:
             economics.reset_telemetry_baseline()
+            telemetry_changed = False
         else:
-            stamp = coordinator.last_snapshot_monotonic
-            if stamp is None:
-                economics.reset_telemetry_baseline()
-            else:
-                economics.note_telemetry(data.sections, stamp)
-        _sync_economics(hass, entry, economics, issue_state)
+            telemetry_changed = economics.note_telemetry(data.sections, stamp)
+        config_changed = _sync_economics(hass, entry, economics, issue_state)
+        if telemetry_changed or config_changed:
+            # A price/currency/toggle change or a new energy/spend integration
+            # re-renders the economics entities even when the snapshot itself
+            # compared equal. Defer one frame: a changed-snapshot refresh or
+            # push fans out synchronously right after the sample hook, and
+            # the sequence check keeps that from double-notifying.
+            seq = coordinator.accepted_seq
+
+            def _notify_if_needed() -> None:
+                if coordinator.last_economics_notify_seq != seq:
+                    coordinator.async_notify_economics_listeners()
+
+            hass.loop.call_soon(_notify_if_needed)
 
     entry.async_on_unload(coordinator.async_add_listener(_telemetry_tick))
+    entry.async_on_unload(coordinator.async_add_sample_listener(_telemetry_tick))
 
     # Options changes (poll interval for now) reload the entry.
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     # The transport stops with the entry (the SSE transport owns a stream task).
     entry.async_on_unload(transport.stop)
+    entry.async_on_unload(clear_extract_cache)
 
     try:
         await coordinator.async_config_entry_first_refresh()
@@ -288,7 +314,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         pricing: dict[str, asyncio.Task[None] | None] = {"task": None}
         push: dict[str, asyncio.Task[None] | None] = {"task": None}
         options_pushed = False
-        last_pricing_snapshot: ServicesSnapshot | None = services.data
+        # ``None`` until the first successful snapshot is priced: the
+        # setup-time refresh already completed before the callback was
+        # registered, so _services_tick() is invoked once below to arm the
+        # initial pricing/FX fetch on an unchanged litellm-only deployment.
+        last_pricing_snapshot: ServicesSnapshot | None = None
 
         def _cancel_pricing() -> None:
             task = pricing["task"]
@@ -319,19 +349,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         def _services_tick() -> None:
             nonlocal last_pricing_snapshot
             snapshot = services.data
+            # The hook and the generic listener can both fire for one refresh
+            # with the same snapshot object; handle each scan once.
             if snapshot is None or snapshot is last_pricing_snapshot:
                 return
-            last_pricing_snapshot = snapshot
+            # Retry the options push on every successful scan until it lands;
+            # pricing/FX refresh for the first completed snapshot and whenever
+            # the normalized snapshot changes (the baseline is unpriced, not
+            # assumed priced).
             _schedule_push_options()
-            previous = pricing["task"]
-            if previous is not None and not previous.done():
-                previous.cancel()
-            pricing["task"] = hass.async_create_background_task(
-                _refresh_litellm_pricing(
-                    entry, economics, snapshot, coordinator.async_update_listeners
-                ),
-                f"{DOMAIN} litellm pricing",
-            )
+            if snapshot != last_pricing_snapshot:
+                previous = pricing["task"]
+                if previous is not None and not previous.done():
+                    previous.cancel()
+                pricing["task"] = hass.async_create_background_task(
+                    _refresh_litellm_pricing(
+                        entry,
+                        economics,
+                        snapshot,
+                        coordinator.async_notify_economics_listeners,
+                    ),
+                    f"{DOMAIN} litellm pricing",
+                )
+            last_pricing_snapshot = snapshot
 
         services.set_snapshot_callback(_services_tick)
         entry.async_on_unload(services.async_add_listener(_services_tick))
@@ -348,8 +388,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             one re-renders the device-scope economics entities, the services
             one re-renders the per-server tps entities (the rates are engine
             state — the nudge is what lands them at the fast cadence)."""
-            coordinator.async_update_listeners()
-            services.async_update_listeners()
+            coordinator.async_notify_economics_listeners()
+            services.async_notify_metrics_listeners()
 
         feed_task = hass.async_create_background_task(
             _metrics_feed(
@@ -371,7 +411,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # services snapshot exists; failures are logged and retried on the
         # next fresh services snapshot.
         if services.data is not None:
-            _schedule_push_options()
+            _services_tick()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Join the cluster registry AFTER the platforms — the
@@ -856,8 +896,8 @@ def _sync_economics(
     entry: ConfigEntry,
     economics: TokenEconomics,
     issue_state: dict[str, bool],
-) -> None:
-    """One telemetry tick's pricing sync.
+) -> bool:
+    """One telemetry tick's pricing sync; returns True when config changed.
 
     Resolves the Energy-panel price row for THIS device (cheap sync reads:
     prefs are cached on the manager, states are sync lookups) and binds
@@ -871,11 +911,25 @@ def _sync_economics(
     cost_tracking = bool(
         entry.options.get(CONF_COST_TRACKING_ENABLED, DEFAULT_COST_TRACKING_ENABLED)
     )
+    resolved_price = price.price_per_kwh if price is not None else None
+    resolved_source = price.source if price is not None else None
+    before = (
+        economics.price_per_kwh,
+        economics.price_source,
+        economics.cost_tracking,
+        economics.currency,
+    )
     economics.configure(
-        price_per_kwh=price.price_per_kwh if price is not None else None,
-        price_source=price.source if price is not None else None,
+        price_per_kwh=resolved_price,
+        price_source=resolved_source,
         cost_tracking=cost_tracking,
         currency=currency,
+    )
+    after = (
+        economics.price_per_kwh,
+        economics.price_source,
+        economics.cost_tracking,
+        economics.currency,
     )
     issue_id = f"{ISSUE_ENERGY_PRICE}_{runtime.device_id}"
     _manage_price_issue(
@@ -885,6 +939,7 @@ def _sync_economics(
         resolved=price is not None,
         state=issue_state,
     )
+    return before != after
 
 
 def _manage_price_issue(
@@ -1144,8 +1199,12 @@ async def _refresh_litellm_pricing(
 
 
 async def _fetch_services(api: JetsonApi) -> Any:
-    """One GET of the agent's cached services payload (raises on transport)."""
-    return await api.get_json(SERVICES_ENDPOINT)
+    """One GET of the agent's cached services metrics projection.
+
+    ``?metrics=1`` is additive: older agents ignore the unknown query and
+    serve the full payload, which ``parse_services_payload`` accepts.
+    """
+    return await api.get_json(SERVICES_ENDPOINT, params={"metrics": "1"})
 
 
 def _feed_snapshot(
@@ -1153,11 +1212,14 @@ def _feed_snapshot(
 ) -> None:
     """One feed iteration's parse+feed part (raises ``AgentPayloadError``)."""
     snapshot = parse_services_payload(payload)
-    economics.note_services(
+    consumed = economics.note_services(
         [(server.key, server.metrics) for server in snapshot.servers],
         monotonic(),
     )
-    notify()
+    # Duplicate-stamp ticks changed nothing in the engine: skip the listener
+    # fan-out so entities do not re-render/re-append rings for a stale sample.
+    if consumed:
+        notify()
 
 
 async def _metrics_feed(
@@ -1254,8 +1316,81 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return unloaded
 
 
+def _is_detail_sensor_unique_id(unique_id: str, device_id: str | None) -> bool:
+    """True for the high-cardinality detail sensors that are opt-in now.
+
+    Kept in sync with the classes that set
+    ``_attr_entity_registry_enabled_default = False``: per-core CPU, power
+    rails (never ``power_total``), codec blocks and engine loads.
+    """
+    if device_id:
+        prefix = f"{device_id}-"
+        if not unique_id.startswith(prefix):
+            return False
+        suffix = unique_id[len(prefix) :]
+    else:
+        suffix = unique_id
+    if suffix == "power_total":
+        return False
+    return (
+        (suffix.startswith("cpu_core_") and suffix.endswith("_utilization"))
+        or (suffix.startswith("codec_") and suffix.endswith("_utilization"))
+        or (suffix.startswith("engine_") and suffix.endswith("_load"))
+        # jtop rails are VDD_* / VIN_* (power_vdd_*, power_vin_*); keep the
+        # match narrow so a future non-rail ``power_*`` sensor is not caught.
+        or suffix.startswith(("power_vdd_", "power_vin_"))
+    )
+
+
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Migrate an entry from an older schema. No migrations yet — skeleton."""
+    """Migrate config/entity state created by an older entry schema.
+
+    Version 2 flips the high-cardinality detail sensors (per-core CPU,
+    power rails, codec blocks, engine loads) from default-enabled to
+    opt-in: existing enabled registry rows are disabled by integration so
+    the recorder stops taking their rows immediately; a user-disabled row
+    stays user-disabled. ``power_total`` stays enabled.
+    """
+    if entry.version < 2:
+        registry = er.async_get(hass)
+        device_id = entry.data.get(CONF_DEVICE_ID)
+        disabled_rows: list[str] = []
+        for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if (
+                reg.domain == "sensor"
+                and reg.entity_id is not None
+                and _is_detail_sensor_unique_id(reg.unique_id or "", device_id)
+                and reg.disabled_by is None
+            ):
+                registry.async_update_entity(
+                    reg.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION
+                )
+                disabled_rows.append(reg.entity_id)
+        if disabled_rows:
+            _LOGGER.warning(
+                "Disabled %d high-cardinality detail entities for '%s' "
+                "(one-time entry v2 opt-in migration): %s. Re-enable any of "
+                "them from Settings → Devices & services → Jolt → Entities.",
+                len(disabled_rows),
+                entry.title,
+                ", ".join(sorted(disabled_rows)),
+            )
+        # Corrupted out-of-range integers (from old hand-edited storage) are
+        # not JSON-serializable by HA's orjson storage; dropping the key lets
+        # its resolver fall back to the documented default.
+        options = {
+            key: value
+            for key, value in entry.options.items()
+            if not (
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and abs(value) > 2**63 - 1
+            )
+        }
+        updates: dict[str, Any] = {"version": 2}
+        if options != dict(entry.options):
+            updates["options"] = options
+        hass.config_entries.async_update_entry(entry, **updates)
     return True
 
 

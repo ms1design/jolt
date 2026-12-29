@@ -52,7 +52,7 @@ def valid_status_payload() -> dict[str, Any]:
             "agent": "0.1.0",
             "device_id": DEVICE_ID,
             "uptime": 3600.5,
-            "interval": 1.0,
+            "interval": 2.0,
             "capabilities": {
                 "providers": ["jtop"],
                 "controls": ["fan"],
@@ -117,7 +117,7 @@ def mock_agent(
     # idle for the remainder of the test (bounded retries, no real socket).
     aioclient_mock.get(
         agent_url(EVENTS_ENDPOINT, host=host, port=port),
-        params={"interval": "1.0"},
+        params={"interval": "2.0"},
         data=b"",
     )
 

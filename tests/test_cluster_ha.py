@@ -139,7 +139,7 @@ def mock_host(
         f"{base}{STATUS_ENDPOINT}",
         json=status if status is not None else spark_status(device_id),
     )
-    aioclient_mock.get(f"{base}{EVENTS_ENDPOINT}", params={"interval": "1.0"}, data=b"")
+    aioclient_mock.get(f"{base}{EVENTS_ENDPOINT}", params={"interval": "2.0"}, data=b"")
     # The services coordinator polls its own endpoint at setup — a valid
     # empty payload keeps the shared setup path quiet.
     aioclient_mock.get(f"{base}{SERVICES_ENDPOINT}", json={"servers": [], "meta": {}})
@@ -1481,7 +1481,7 @@ async def test_member_loss_degrades_hides_and_recovers(
         f"{base_b}{IDENTITY_ENDPOINT}", json=spark_identity(DEVICE_ID_B, [HOST_A])
     )
     aioclient_mock.get(
-        f"{base_b}{EVENTS_ENDPOINT}", params={"interval": "1.0"}, data=b""
+        f"{base_b}{EVENTS_ENDPOINT}", params={"interval": "2.0"}, data=b""
     )
     aioclient_mock.get(f"{base_b}{SERVICES_ENDPOINT}", json={"servers": [], "meta": {}})
 
@@ -1783,3 +1783,25 @@ def test_cluster_number_guards_overflow_and_nonfinite() -> None:
     assert _number(float("nan")) is None
     assert _number(True) is None
     assert _number(2.5) == 2.5
+
+
+def test_cluster_snapshot_equality_and_unrecorded_attrs() -> None:
+    """Identical member ticks do not fan out; dynamic attrs are unrecorded."""
+    from custom_components.jolt.cluster import (
+        ClusterCpuUtilizationSensor,
+        ClusterGroupCoordinator,
+    )
+
+    coordinator = ClusterGroupCoordinator()
+    calls: list[bool] = []
+    coordinator.async_add_listener(lambda: calls.append(True))
+    first = ClusterSnapshot(members=(_stat("a", cpu_percent=10.0),))
+    coordinator.set_snapshot(first)
+    assert calls == [True]
+    coordinator.set_snapshot(ClusterSnapshot(members=(_stat("a", cpu_percent=10.0),)))
+    assert calls == [True]  # equal snapshot -> no fan-out
+    coordinator.set_snapshot(ClusterSnapshot(members=(_stat("a", cpu_percent=30.0),)))
+    assert calls == [True, True]
+    assert ClusterCpuUtilizationSensor._unrecorded_attributes == frozenset(
+        {"per_member", "min", "max"}
+    )

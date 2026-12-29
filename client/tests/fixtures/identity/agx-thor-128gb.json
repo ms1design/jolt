@@ -1,6 +1,6 @@
 {
-  "agent": "0.1.6",
-  "agent_semver": "0.1.6",
+  "agent": "0.1.7",
+  "agent_semver": "0.1.7",
   "module": "NVIDIA Jetson AGX Thor (Developer kit)",
   "model": "p3834-0008",
   "p_number": "p3834-0008",

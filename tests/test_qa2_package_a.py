@@ -37,7 +37,7 @@ from tests.test_control_entities import (
     control_posts,
     mock_control,
 )
-from tests.test_entities import _entity_id, _registry_entries
+from tests.test_entities import _enable_detail_sensors, _entity_id, _registry_entries
 
 # ------------------------------------------------------- item 0: issue clear --
 
@@ -94,6 +94,7 @@ async def test_cpu_rows_carry_display_precision(
 ) -> None:
     """the precision suggestion lands in the registry options."""
     entry = await _setup_orin(hass, aioclient_mock)
+    await _enable_detail_sensors(hass, entry, "cpu_core_0_utilization")
     entries = _registry_entries(hass, entry)
     for suffix in ("cpu_utilization", "cpu_core_0_utilization"):
         reg = entries[f"{DEVICE_ID}-{suffix}"]

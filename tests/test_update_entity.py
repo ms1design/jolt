@@ -208,7 +208,7 @@ async def _setup(
     """Set up one entry with identity + status + events mocked."""
     aioclient_mock.get(agent_url(IDENTITY_ENDPOINT), json=identity or IDENTITY)
     aioclient_mock.get(STATUS_URL, json=valid_status_payload())
-    aioclient_mock.get(agent_url(EVENTS_ENDPOINT), params={"interval": "1.0"}, data=b"")
+    aioclient_mock.get(agent_url(EVENTS_ENDPOINT), params={"interval": "2.0"}, data=b"")
     entry = MockConfigEntry(
         domain=DOMAIN,
         data=dict(ENTRY_DATA),

@@ -184,9 +184,11 @@ function buildHost(
   // Fixture realism: sensors carry the device_class/unit metadata the
   // round-7 chart filters derive from (chartCandidates reads states attrs).
   add("sensor", "cpu_utilization", "12", { unit_of_measurement: "%" });
-  add("sensor", "cpu_governor", "schedutil", {
-    frequencies: { 0: 2601000, 1: 2601000, 2: 2601000, 3: 2601000 },
+  add("sensor", "cpu_frequency", "2601", {
+    device_class: "frequency",
+    unit_of_measurement: "MHz",
   });
+  add("sensor", "cpu_governor", "schedutil");
   add("sensor", "gpu_utilization", "87",
     { history: [10, 40, 87, 60, 87], unit_of_measurement: "%" });
   add("sensor", "gpu_frequency", "1575",

@@ -502,6 +502,12 @@ class SparkProvider:
         self._disk_probe: DiskProbe = disk_probe or statvfs_usage
         self._gpu_cache: tuple[float, dict[str, Any] | None] | None = None
         self._cpu_cache: tuple[float, dict[str, Any]] | None = None
+        # Boot time is a constant epoch for one boot; deriving it from a
+        # rounded /proc/uptime on every frame makes the field drift near
+        # second boundaries and defeats snapshot equality.
+        self._boot_time: str | None = None
+        self._boot_epoch: float | None = None
+        self._last_uptime: float | None = None
         self._gpu_lock = asyncio.Lock()
         self._cpu_lock = asyncio.Lock()
 
@@ -692,14 +698,27 @@ class SparkProvider:
     async def _collect_stats(self) -> dict[str, Any]:
         text = await self._read_file(PROC_UPTIME)
         uptime = parse_uptime_seconds(text) if text is not None else None
-        boot_time: str | None = None
         if uptime is not None:
-            boot = datetime.fromtimestamp(time.time() - uptime, tz=timezone.utc)
-            boot_time = boot.isoformat(timespec="seconds")
+            # Recompute for the first sample, after a reboot (uptime went
+            # backwards), or when wall-time minus uptime jumps (NTP/clock
+            # step) so the cached boot epoch never stays frozen across a
+            # clock adjustment.
+            candidate = time.time() - uptime
+            if (
+                self._boot_time is None
+                or self._last_uptime is None
+                or self._boot_epoch is None
+                or uptime < self._last_uptime
+                or abs(candidate - self._boot_epoch) > 5.0
+            ):
+                boot = datetime.fromtimestamp(candidate, tz=timezone.utc)
+                self._boot_time = boot.isoformat(timespec="seconds")
+                self._boot_epoch = candidate
+            self._last_uptime = uptime
         return {
             "state": "running",
             "uptime_s": None if uptime is None else round(uptime, 1),
-            "boot_time": boot_time,
+            "boot_time": self._boot_time if uptime is not None else None,
         }
 
     async def _collect_cpu(self) -> dict[str, Any]:
@@ -749,9 +768,10 @@ class SparkProvider:
 
         Same source jtop itself reads (``scaling_governor``); the frequency
         rides ``scaling_cur_freq`` shaped as jtop's ``freq.cur`` (kHz — the
-        entity contract, ``sensor._core_frequencies``) so the governor
-        sensor's frequency attribute and the card's CPU-clock row work
-        unchanged. An absent/unreadable file leaves the key out — never
+        entity contract, ``sensor._core_frequencies``), which feeds the
+        single ``cpu_frequency`` sensor (the card's CPU-clock row reads
+        that entity; the legacy governor-attribute fallback remains for old
+        integrations). An absent/unreadable file leaves the key out — never
         fabricated.
         """
         governor: str | None = None

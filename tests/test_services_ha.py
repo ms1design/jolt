@@ -167,20 +167,20 @@ def test_resolve_services_interval_default_and_clamp() -> None:
 
 
 def test_resolve_metrics_interval_default_and_clamp() -> None:
-    """Default 2 s; clamped to 1–60 s; bools/garbage/NaN fall back."""
-    assert resolve_metrics_interval({}) == 2.0
+    """Default 5 s; clamped to 1–60 s; bools/garbage/NaN fall back."""
+    assert resolve_metrics_interval({}) == 5.0
     assert resolve_metrics_interval({"metrics_interval": 1}) == 1.0
     assert resolve_metrics_interval({"metrics_interval": 0.5}) == 1.0
     assert resolve_metrics_interval({"metrics_interval": 120}) == 60.0
     assert resolve_metrics_interval({"metrics_interval": 15}) == 15.0
     # Explicit stored user values keep their stored value (no silent backfill).
     assert resolve_metrics_interval({"metrics_interval": 10}) == 10.0
-    assert resolve_metrics_interval({"metrics_interval": True}) == 2.0
-    assert resolve_metrics_interval({"metrics_interval": False}) == 2.0
-    assert resolve_metrics_interval({"metrics_interval": "garbage"}) == 2.0
-    assert resolve_metrics_interval({"metrics_interval": float("nan")}) == 2.0
-    assert resolve_metrics_interval({"metrics_interval": float("inf")}) == 2.0
-    assert resolve_metrics_interval({"metrics_interval": 10**400}) == 2.0
+    assert resolve_metrics_interval({"metrics_interval": True}) == 5.0
+    assert resolve_metrics_interval({"metrics_interval": False}) == 5.0
+    assert resolve_metrics_interval({"metrics_interval": "garbage"}) == 5.0
+    assert resolve_metrics_interval({"metrics_interval": float("nan")}) == 5.0
+    assert resolve_metrics_interval({"metrics_interval": float("inf")}) == 5.0
+    assert resolve_metrics_interval({"metrics_interval": 10**400}) == 5.0
 
 
 def test_parse_services_payload_typed() -> None:

@@ -13,6 +13,8 @@ jolt-agent serve --state-dir /var/lib/jolt-agent
 - **Introspection**: `jolt-agent doctor` checks the host, venv and unit.
 - **Configuration**: flags / env, `--help` for the full set; secrets come
   from a token file or `JOLT_AGENT_TOKEN`, never the process list.
+  `--include-processes` opts back into the legacy `cpu.processes` table
+  (omitted by default to keep telemetry frames small).
 - **Upgrades**: the staged self-upgrade (driven by the Home Assistant update
   entity over `/api/v1/upgrade`) verifies the release tarball SHA-256, then
   the unpacked release tree's code digest, before touching the live venv; a
@@ -30,7 +32,7 @@ decode/prefill rates and `/metrics` running gauges into an optional
 an auth-gated `/health` retries once with the configured key while the open
 `/metrics` scrape stays anonymous; cumulative counters are never altered);
 vLLM running/waiting gauges ride as live observability.
-The dedicated scrape cadence defaults to 2 s (band 1–60 s).
+The dedicated scrape cadence defaults to 5 s (band 1–60 s; lower to 1 s for faster live rates).
 Custom probes keep their user-chosen kind; the agent classifies their
 `/metrics` body by counter-family prefix so they participate in token
 accounting when they expose one.

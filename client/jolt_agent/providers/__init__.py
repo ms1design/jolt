@@ -95,6 +95,7 @@ class ProviderRegistry:
             "controls": [],
             "nvpmodel_models": [],
         }
+        self._capabilities_rev = 0
 
     @property
     def providers(self) -> tuple[str, ...]:
@@ -110,6 +111,11 @@ class ProviderRegistry:
     def capabilities(self) -> dict[str, Any]:
         """Capabilities aggregated by the last ``probe()`` run."""
         return self._capabilities
+
+    @property
+    def capabilities_rev(self) -> int:
+        """Revision counter bumped when a probe changes the capabilities."""
+        return self._capabilities_rev
 
     async def probe(self) -> dict[str, Any]:
         """Run the startup capability probe across all providers.
@@ -133,6 +139,8 @@ class ProviderRegistry:
             for key, value in result.items():
                 if key not in caps:
                     caps[key] = value
+        if caps != self._capabilities:
+            self._capabilities_rev += 1
         self._capabilities = caps
         return caps
 
@@ -164,47 +172,173 @@ class ProviderRegistry:
         Returns ``(sections, errors)``: a section no provider could fill is
         ``None`` and, when a provider explicitly failed, carries an ``errors``
         entry. This method never raises for a misbehaving provider.
+
+        Providers are asked once per tick (not once per section): a provider
+        may expose ``snapshot_detailed(sections)`` returning ``(data,
+        section_errors)`` for a single batched device read; a generic
+        provider gets one batched ``snapshot(sections)`` call and, only when
+        that raises, falls back to per-section calls to isolate the failure.
         """
         data: dict[str, Any] = dict.fromkeys(sections)
         errors: dict[str, Any] = {}
-        for section in sections:
-            failure: dict[str, Any] | None = None
-            for provider in self._providers:
+        pending = list(data)
+        failures: dict[str, dict[str, Any]] = {}
+
+        async def _single_section(
+            provider: Provider, section: str
+        ) -> tuple[bool, Any, dict[str, Any] | None]:
+            try:
+                part = await provider.snapshot([section])
+            except ProviderError as exc:
+                return False, None, exc.as_problem()
+            except Exception:
+                LOGGER.warning(
+                    "provider %s failed on section %s", provider.name, section, exc_info=True
+                )
+                return (
+                    False,
+                    None,
+                    {
+                        "code": "internal_error",
+                        "message": "provider failure",
+                        "retryable": True,
+                    },
+                )
+            if not isinstance(part, dict):
+                LOGGER.warning(
+                    "provider %s returned a malformed snapshot for section %s",
+                    provider.name,
+                    section,
+                )
+                return (
+                    False,
+                    None,
+                    {
+                        "code": "internal_error",
+                        "message": "provider failure",
+                        "retryable": True,
+                    },
+                )
+            if section in part:
+                return True, part[section], None
+            return False, None, None
+
+        for provider in self._providers:
+            if not pending:
+                break
+            detailed = getattr(provider, "snapshot_detailed", None)
+            if callable(detailed):
                 try:
-                    part = await provider.snapshot([section])
+                    part, part_errors = await detailed(pending)
                 except ProviderError as exc:
                     failure = exc.as_problem()
+                    for section in pending:
+                        failures[section] = failure
                     continue
                 except Exception:
                     LOGGER.warning(
-                        "provider %s failed on section %s", provider.name, section, exc_info=True
+                        "provider %s failed on sections %s",
+                        provider.name,
+                        ",".join(pending),
+                        exc_info=True,
                     )
                     failure = {
                         "code": "internal_error",
                         "message": "provider failure",
                         "retryable": True,
                     }
+                    for section in pending:
+                        failures[section] = failure
                     continue
-                if section in part:
-                    data[section] = part[section]
-                    failure = None
-                    break
-            if failure is not None:
-                errors[section] = failure
+                if not isinstance(part, dict) or not isinstance(part_errors, dict):
+                    LOGGER.warning(
+                        "provider %s returned a malformed detailed snapshot",
+                        provider.name,
+                    )
+                    failure = {
+                        "code": "internal_error",
+                        "message": "provider failure",
+                        "retryable": True,
+                    }
+                    for section in pending:
+                        failures[section] = failure
+                    continue
+                for section, value in part.items():
+                    if section in pending:
+                        data[section] = value
+                        pending.remove(section)
+                        failures.pop(section, None)
+                for section, failure in part_errors.items():
+                    if section in pending:
+                        failures[section] = (
+                            failure
+                            if isinstance(failure, dict)
+                            else {
+                                "code": "internal_error",
+                                "message": "provider failure",
+                                "retryable": True,
+                            }
+                        )
+                continue
+            # Generic provider: one batched call first; only a raised
+            # ProviderError/exception falls back to per-section isolation.
+            try:
+                part = await provider.snapshot(list(pending))
+            except Exception:
+                for section in list(pending):
+                    found, value, section_failure = await _single_section(provider, section)
+                    if found:
+                        data[section] = value
+                        pending.remove(section)
+                        failures.pop(section, None)
+                    elif section_failure is not None:
+                        failures[section] = section_failure
+            else:
+                if not isinstance(part, dict):
+                    LOGGER.warning(
+                        "provider %s returned a malformed snapshot for sections %s",
+                        provider.name,
+                        ",".join(pending),
+                    )
+                    failure = {
+                        "code": "internal_error",
+                        "message": "provider failure",
+                        "retryable": True,
+                    }
+                    for section in pending:
+                        failures[section] = failure
+                    continue
+                for section, value in part.items():
+                    if section in pending:
+                        data[section] = value
+                        pending.remove(section)
+                        failures.pop(section, None)
+
+        for section in pending:
+            final_failure = failures.get(section)
+            if final_failure is not None:
+                errors[section] = final_failure
         return data, errors
 
 
-def _build_jtop_provider() -> JTopyProvider | None:
+def _build_jtop_provider(
+    interval: float | None = None, *, include_processes: bool = False
+) -> JTopyProvider | None:
     """``JTopyProvider`` when the ``jtop`` library imports; else None.
 
     ``jtop`` is a device-only dependency — build/CI machines never have it,
     and a broken device install must degrade to the fallback chain, never
-    crash the agent at startup.
+    crash the agent at startup. ``interval`` is the configured sampling
+    cadence (the jtop client construction interval) when known;
+    ``include_processes`` exposes the legacy ``cpu.processes`` table.
     """
     try:
         if not jtop_available():
             return None
-        return JTopyProvider()
+        return JTopyProvider(
+            interval=interval if interval is not None else 2.0,
+            include_processes=include_processes,
+        )
     except Exception:
         LOGGER.warning("jtop provider unavailable", exc_info=True)
         return None
@@ -251,18 +385,26 @@ def _dgx_spark_host() -> bool:
     return False
 
 
-def default_registry() -> ProviderRegistry:
+def default_registry(
+    interval: float | None = None, *, include_processes: bool = False
+) -> ProviderRegistry:
     """Registry wired at runtime, host-shaped.
 
     Jetson: ``jtop -> spark -> stubs`` (unchanged). DGX Spark hosts flip the
     two live providers: jtop's GPU/power/engine sections are GB10-incomplete
     and its family detection keys on Jetson P-Numbers only, while the spark
     chain is the DGX-native source (nvidia-smi/psutil, ``dgx-spark`` family,
-    the real control surface).
+    the real control surface). ``interval`` is the configured stream/sampling
+    interval passed to the jtop client when one is created; ``include_processes``
+    opts into the legacy ``cpu.processes`` table (off by default).
     """
     dgx = _dgx_spark_host()
     spark_provider = None if not dgx else _build_spark_provider()
-    jtop_provider = None if dgx and spark_provider is not None else _build_jtop_provider()
+    jtop_provider = (
+        None
+        if dgx and spark_provider is not None
+        else _build_jtop_provider(interval, include_processes=include_processes)
+    )
     providers: list[Provider] = []
     if jtop_provider is not None:
         providers.append(jtop_provider)

@@ -17,6 +17,7 @@ from pytest_homeassistant.test_util.aiohttp import (
 from custom_components.jolt.transport import parse_status_payload
 from tests.test_entities import (
     DEVICE_ID,
+    _enable_detail_sensors,
     _registry_entries,
     _setup_entry,
     _state,
@@ -62,6 +63,9 @@ async def test_oc_counter_and_codec_sensors_created(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
     entry = await _setup_with_health(hass, aioclient_mock)
+    await _enable_detail_sensors(
+        hass, entry, "codec_encoder_utilization", "codec_decoder_utilization"
+    )
 
     oc3 = _state(hass, entry, "oc_oc3_events")
     assert oc3 is not None

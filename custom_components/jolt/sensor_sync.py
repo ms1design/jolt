@@ -28,6 +28,7 @@ from .entity import live_identity
 from .sensor_base import JetsonSensor
 from .sensors_core import (
     CpuCoreUtilizationSensor,
+    CpuFrequencySensor,
     CpuGovernorSensor,
     CpuUtilizationSensor,
     EmcUtilizationSensor,
@@ -48,6 +49,7 @@ from .sensors_economy import (
     TokenSpendTotalSensor,
 )
 from .sensors_extract import (
+    _core_frequencies,
     _cpu_cores,
     _disk_records,
     _emc_record,
@@ -179,6 +181,8 @@ def _desired_sensors(
     if cpu is not None:
         add(CpuUtilizationSensor, "cpu_utilization")
         add(CpuGovernorSensor, "cpu_governor")
+        if _core_frequencies(cpu):
+            add(CpuFrequencySensor, "cpu_frequency")
         for core in _cpu_cores(cpu):
             add(CpuCoreUtilizationSensor, f"cpu_core_{core}_utilization", core=core)
 
@@ -322,9 +326,10 @@ class _SensorSync:
           removed (the agent dedupes per device now; their restored states
           would otherwise linger as "unavailable" ghosts) — entries the
           CURRENT snapshot still calls for are kept.
-        - cpu core/governor rows the integration disabled by default are
-          re-enabled: the default since flipped to enabled. A row the
-          USER disabled (``disabled_by=user``) is never touched.
+        - the cpu governor row the integration disabled historically is
+          re-enabled (it remains default-enabled). Detail rows (cores,
+          rails, codecs, engines) are opt-in since entry v2 and are not
+          re-enabled here.
         - the jetson_clocks boot-persist switch is re-enabled the same
           way (the default flipped to enabled, and HA never re-evaluates
           ``enabled_default`` on an existing entry).
@@ -365,19 +370,10 @@ class _SensorSync:
                 registry.async_remove(entry.entity_id)
             elif entry.disabled_by is RegistryEntryDisabler.INTEGRATION and (
                 unique_id.endswith("-cpu_governor")
-                or ("-cpu_core_" in unique_id and unique_id.endswith("_utilization"))
+                or unique_id.endswith("-cpu_frequency")
                 or unique_id.endswith("-jetson_clocks_on_boot")
                 or unique_id.endswith("-reboot_required")
-                or ("-engine_" in unique_id and unique_id.endswith("_load"))
             ):
-                # Engine rows join the re-enable set with one gate the
-                # others don't need: only when the entry's OPTIONS actually
-                # serve the engines section (unique_id in desired). The
-                # pre-option era could leave rows on devices that no
-                # longer serve the section — those stay hidden instead of
-                # becoming unavailable ghosts.
-                if "-engine_" in unique_id and unique_id not in desired:
-                    continue
                 registry.async_update_entity(entry.entity_id, disabled_by=None)
             elif entry.domain == "sensor" and (
                 unique_id.endswith("-cpu_utilization")

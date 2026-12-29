@@ -29,6 +29,7 @@ from .sensor_base import JetsonSensor
 from .sensor_sync import _desired_sensors, _scaling_served, _SensorSync
 from .sensors_core import (
     CpuCoreUtilizationSensor,
+    CpuFrequencySensor,
     CpuGovernorSensor,
     CpuUtilizationSensor,
     EmcUtilizationSensor,
@@ -121,6 +122,7 @@ __all__ = [
     "BoardDiagnosticSensor",
     "BoardField",
     "CpuCoreUtilizationSensor",
+    "CpuFrequencySensor",
     "CpuGovernorSensor",
     "CpuUtilizationSensor",
     "CodecUtilizationSensor",

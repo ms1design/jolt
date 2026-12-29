@@ -48,7 +48,7 @@ def _mock_new_host(aioclient_mock: AiohttpClientMocker) -> None:
     # the reloaded entry's SSE stream reconnects to the new address
     aioclient_mock.get(
         agent_url(EVENTS_ENDPOINT, host=NEW_HOST, port=NEW_PORT),
-        params={"interval": "1.0"},
+        params={"interval": "2.0"},
         data=b"",
     )
 

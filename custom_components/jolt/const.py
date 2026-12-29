@@ -38,9 +38,11 @@ DEFAULT_INTERVAL_SECONDS = 5.0
 MIN_INTERVAL_SECONDS = 2.0
 
 CONF_STREAM_INTERVAL = "stream_interval"
-DEFAULT_STREAM_INTERVAL_SECONDS = 1.0
-# Stream-interval bounds = jtop ``interval_user`` bounds.
-MIN_STREAM_INTERVAL_SECONDS = 0.5
+DEFAULT_STREAM_INTERVAL_SECONDS = 2.0
+# Stream-interval bounds: 1 s floor keeps the default light on recorder rows
+# while still allowing a 1 s real-time opt-in; 60 s ceiling matches jtop's
+# upper ``interval_user`` bound.
+MIN_STREAM_INTERVAL_SECONDS = 1.0
 MAX_STREAM_INTERVAL_SECONDS = 60.0
 
 # Inference services: the second slow coordinator polls
@@ -71,10 +73,11 @@ CONF_LITELLM_PORT = "litellm_port"
 # the agent's dedicated counter-scrape cadence (seconds) — the
 # services scan keeps its own slow cadence. Pushed to the agent as
 # ``metrics_interval``; the fast HA-side metrics feed mirrors it.
-# 2 s default keeps live tok/s, J/t and local cost populated while a
-# model is generating; 1 s is the opt-in floor, 60 s the ceiling.
+# 5 s default keeps live tok/s, J/t and local cost populated while a
+# model is generating at a light request/parse load; 1 s is the opt-in
+# floor, 60 s the ceiling.
 CONF_METRICS_INTERVAL = "metrics_interval"
-DEFAULT_METRICS_INTERVAL = 2.0
+DEFAULT_METRICS_INTERVAL = 5.0
 MIN_METRICS_INTERVAL = 1.0
 MAX_METRICS_INTERVAL = 60.0
 # cost-tracking master toggle (default on): gates the money sensors
@@ -151,7 +154,8 @@ TXT_KEY_TOKEN = "tk"
 # options sanitizer key off this tuple, and ``create_transport`` comma-joins
 # the selection into the ``?sections=`` query of both transports (the agent
 # narrows its snapshot to the named sections; absent option => no param =>
-# the full canonical set). Default = all but ``engines`` (OFF list at
+# the full canonical set, so existing entries keep legacy engine coverage).
+# The options form's default selection is all but ``engines`` (OFF list at
 # section granularity — per-core/EMC are entity-level Ⓓ via the registry).
 CONF_TELEMETRY_SECTIONS = "telemetry_sections"
 TELEMETRY_SECTION_CHOICES: tuple[str, ...] = (

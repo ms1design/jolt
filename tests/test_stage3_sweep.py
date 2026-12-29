@@ -276,7 +276,7 @@ def _frame(
         "agent": "0.1.0",
         "device_id": DEVICE_ID,
         "uptime": uptime,
-        "interval": 1.0,
+        "interval": 2.0,
         "capabilities": ORIN_CAPS if caps is None else caps,
     }
     if stats:

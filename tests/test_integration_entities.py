@@ -49,16 +49,17 @@ OPTIONS: dict[str, Any] = {"mode": "poll", "interval": 60}
 # telemetry platforms only). Consolidation round item 1 (2026-12-15) removed
 # the three mirror sensors (fan_profile / jetson_clocks / nvpmodel — the fan
 # entity, the jc switch and the power-mode select own that data now):
-# jtop: 49 registered / 44 enabled; Spark: 18 registered / 18 enabled (the
-# DGX OS path never had the trio, and the separate fan_speed sensor retired
-# in favour of the native read-only fan entities).
-# The seven device-scoped token-economics
-# sensors (energy, joules_per_token, token_cost_local/cloud, savings
-# rate/total, spend_total) — all default-enabled: jtop 49+7=56 registered /
-# 44+7=51 enabled; Spark 18+7=25 registered / 25 enabled — the DGX OS path
-# serves the same sections.
-ENABLED_COUNTS = {"jtop": 54, "spark": 25}
-REGISTERED_COUNTS = {"jtop": 56, "spark": 25}
+# jtop: 49 registered; Spark: 18 registered (the DGX OS path never had the
+# trio, and the separate fan_speed sensor retired in favour of the native
+# read-only fan entities). The seven device-scoped token-economics sensors
+# (energy, joules_per_token, token_cost_local/cloud, savings rate/total,
+# spend_total) are default-enabled: jtop 49+7=56 registered, Spark 18+7=25.
+# Detail rows (per-core CPU, power rails, engine loads, codec blocks, EMC)
+# are opt-in now, while the single CPU frequency entity joins the enabled
+# set: jtop 45 enabled / 57 registered; Spark 23 enabled / 25 registered
+# (two per-core CPU rows disabled).
+ENABLED_COUNTS = {"jtop": 45, "spark": 23}
+REGISTERED_COUNTS = {"jtop": 57, "spark": 25}
 
 # The telemetry platforms of this F2 matrix — the control platforms
 # (select/switch/fan/button/number) register alongside every entry, but
@@ -79,7 +80,7 @@ def _status_payload(identity: dict[str, Any], spark: bool) -> dict[str, Any]:
         "agent": identity["agent"],
         "device_id": identity["device_id"],
         "uptime": 3600.5,
-        "interval": 1.0,
+        "interval": 2.0,
         "capabilities": identity["capabilities"],
     }
     return payload

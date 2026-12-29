@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from time import monotonic
 from typing import Any, Final
@@ -50,7 +50,7 @@ def resolve_interval(options: Mapping[str, Any]) -> float:
 
     ``mode: poll`` -> poll interval: default 5 s, floor 2 s (semantics,
     unchanged). Default and ``mode: sse`` -> stream interval clamped to
-    0.5–60 s (jtop ``interval_user`` bounds), default 1.0 s.
+    1–60 s, default 2.0 s.
     Garbage and non-finite values fall back to the mode's default.
     """
     if options.get(CONF_MODE, DEFAULT_MODE) == MODE_POLL:
@@ -75,7 +75,7 @@ def _resolve_poll_interval(options: Mapping[str, Any]) -> float:
 
 
 def _resolve_stream_interval(options: Mapping[str, Any]) -> float:
-    """Stream interval: default 1.0 s, clamped to 0.5–60 s.
+    """Stream interval: default 2.0 s, clamped to 1–60 s.
 
     Garbage and non-finite values (``NaN``/``inf``) fall back to the default.
     """
@@ -108,11 +108,34 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
             name=DOMAIN,
             update_interval=timedelta(seconds=interval),
             update_method=transport.update_snapshot,
+            # Identical consecutive snapshots must not re-fan-out every
+            # listener (the SSE timer refresh and poll cycles re-serve the
+            # previous sample between real changes): HA only notifies when
+            # the data actually compared unequal (or availability flipped,
+            # which our refresh-finished hook nudges itself).
+            always_update=False,
         )
         self.transport = transport
         self._availability_after = AVAILABILITY_MULTIPLIER * interval
         self._available = False
         self._last_snapshot_monotonic: float | None = None
+        # Monotonic sequence for accepted samples: lets observers dedupe the
+        # two call paths (listener + sample hook) for one refresh without
+        # collapsing distinct refreshes that share a frozen timestamp.
+        self._accepted_seq = 0
+        # Sample observers run on every accepted success (including an
+        # identical-snapshot refresh, where ``always_update=False`` suppresses
+        # entity listener notifications — time-integration consumers like
+        # economics still need the elapsed sample tick).
+        self._sample_listeners: list[Callable[[], None]] = []
+        # Dedicated economics listener channel: pricing/feed/economics-only
+        # updates nudge economics entities without re-rendering telemetry.
+        self._economics_listeners: list[Callable[[], None]] = []
+        # Accepted-sample sequence for which the entity listener fan-out most
+        # recently ran: lets a sample-only observer defer an economics nudge
+        # until it knows HA is not about to fan out anyway.
+        self._last_entity_notify_seq = 0
+        self._last_economics_notify_seq = 0
         # The SSE transport pushes into its coordinator : bind the push
         # target now that the coordinator exists. The poll transport has no
         # such hook (duck-typed: keeps the coordinator import-cycle free).
@@ -137,6 +160,74 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
         """Monotonic timestamp of the last successfully accepted snapshot."""
         return self._last_snapshot_monotonic
 
+    @property
+    def accepted_seq(self) -> int:
+        """Sequence number of accepted snapshots (one per success/push)."""
+        return self._accepted_seq
+
+    @property
+    def last_entity_notify_seq(self) -> int:
+        """Accepted-sample sequence of the last entity listener fan-out."""
+        return self._last_entity_notify_seq
+
+    @callback
+    def async_update_listeners(self) -> None:
+        """Notify entity listeners, recording which sample round ran."""
+        self._last_entity_notify_seq = self._accepted_seq
+        self._last_economics_notify_seq = self._accepted_seq
+        super().async_update_listeners()
+
+    @property
+    def last_economics_notify_seq(self) -> int:
+        """Accepted-sample sequence of the last economics listener fan-out."""
+        return self._last_economics_notify_seq
+
+    @callback
+    def async_add_economics_listener(
+        self, listener: Callable[[], None]
+    ) -> Callable[[], None]:
+        """Register a listener notified only for economics/derived changes."""
+        self._economics_listeners.append(listener)
+
+        @callback
+        def _remove() -> None:
+            if listener in self._economics_listeners:
+                self._economics_listeners.remove(listener)
+
+        return _remove
+
+    @callback
+    def async_notify_economics_listeners(self) -> None:
+        """Notify economics listeners without full telemetry entity fan-out."""
+        self._last_economics_notify_seq = self._accepted_seq
+        for listener in list(self._economics_listeners):
+            try:
+                listener()
+            except Exception:  # noqa: BLE001 — one bad listener never kills notify
+                _LOGGER.exception("economics listener failed")
+
+    @callback
+    def async_add_sample_listener(
+        self, listener: Callable[[], None]
+    ) -> Callable[[], None]:
+        """Register a callback fired on every accepted sample (even unchanged)."""
+        self._sample_listeners.append(listener)
+
+        @callback
+        def _remove() -> None:
+            if listener in self._sample_listeners:
+                self._sample_listeners.remove(listener)
+
+        return _remove
+
+    @callback
+    def _async_notify_sample_listeners(self) -> None:
+        for listener in list(self._sample_listeners):
+            try:
+                listener()
+            except Exception:  # noqa: BLE001 — one bad observer never kills refresh
+                _LOGGER.exception("sample listener failed")
+
     @callback
     def async_set_updated_data(self, data: AgentSnapshot) -> None:
         """Stamp the success time on push updates too (SSE path).
@@ -151,14 +242,29 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
         flip — and its once-only log — is checked here too. Redundant with
         the loss-side timer refresh; essential for the recovery log.
         """
+        was_available = self.available
         stamp = self._transport_snapshot_timestamp()
         self.last_update_success_time = stamp if stamp is not None else utcnow()
         snap_monotonic = self._transport_snapshot_monotonic()
         self._last_snapshot_monotonic = (
             snap_monotonic if snap_monotonic is not None else monotonic()
         )
-        super().async_set_updated_data(data)
+        self._accepted_seq += 1
+        changed = data != self.data or not self.last_update_success or not was_available
+        if changed:
+            super().async_set_updated_data(data)
+        else:
+            # Identical frame: keep refresh scheduling + success stamping but
+            # skip the full entity listener fan-out (sample listeners still run
+            # so time-integration consumers see the elapsed tick).
+            self._async_unsub_refresh()
+            self._debounced_refresh.async_cancel()
+            self.data = data
+            self.last_update_success = True
+            if self._listeners:
+                self._schedule_refresh()
         self._async_note_availability(notify=False)
+        self._async_notify_sample_listeners()
 
     @property
     def available(self) -> bool:
@@ -195,7 +301,10 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
             self._last_snapshot_monotonic = (
                 snap_monotonic if snap_monotonic is not None else monotonic()
             )
+            self._accepted_seq += 1
         self._async_note_availability(notify=True)
+        if self.last_update_success:
+            self._async_notify_sample_listeners()
 
     @callback
     def _async_note_availability(self, *, notify: bool) -> None:

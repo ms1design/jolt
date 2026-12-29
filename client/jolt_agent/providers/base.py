@@ -33,6 +33,11 @@ SECTIONS: tuple[str, ...] = (
     "board",
 )
 
+# The legacy default wire set: the full canonical set (kept as an alias so
+# existing importers/tests stay stable). A request without ``?sections=``
+# serves every section, including ``engines``.
+DEFAULT_SECTIONS: tuple[str, ...] = SECTIONS
+
 
 @runtime_checkable
 class Provider(Protocol):

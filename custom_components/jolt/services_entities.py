@@ -59,6 +59,17 @@ class JetsonServicesEntity(CoordinatorEntity[ServicesCoordinator]):
     """
 
     _attr_has_entity_name = True
+    # Fast metrics-feed entities opt in to the dedicated metrics listener
+    # channel; metadata entities stay on the slow snapshot channel only.
+    _metrics_driven = False
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to the fast metrics channel when the entity opts in."""
+        await super().async_added_to_hass()
+        if self._metrics_driven:
+            add_metrics = getattr(self.coordinator, "async_add_metrics_listener", None)
+            if callable(add_metrics):
+                self.async_on_remove(add_metrics(self._handle_coordinator_update))
 
     def __init__(
         self,

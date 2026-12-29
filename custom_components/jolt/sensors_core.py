@@ -27,6 +27,8 @@ class CpuUtilizationSensor(JetsonSensor):
     """Total CPU utilization across online cores."""
 
     history_len = 120  # sparkline ring
+    _state_quantum = 0.1
+    _state_deadband = 0.5
 
     _section_name = "cpu"
     _attr_translation_key = "cpu_utilization"
@@ -45,6 +47,9 @@ class CpuCoreUtilizationSensor(JetsonSensor):
     """Per-core CPU utilization (cpu_core_N row)."""
 
     _section_name = "cpu"
+    _attr_entity_registry_enabled_default = False
+    _state_quantum = 0.1
+    _state_deadband = 0.5
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 1  # HA-native rounding
@@ -76,7 +81,7 @@ class CpuCoreUtilizationSensor(JetsonSensor):
 
 
 class CpuGovernorSensor(JetsonSensor):
-    """CPU governor with per-core frequency attribute.
+    """CPU governor.
 
     Fed from the agent's served governor data only — an agent without a
     governor source reports unavailable, never a fabricated value.
@@ -93,16 +98,39 @@ class CpuGovernorSensor(JetsonSensor):
         governor = _cpu_total(cpu or {}).get("governor")
         return governor if isinstance(governor, str) and governor else None
 
+
+class CpuFrequencySensor(JetsonSensor):
+    """Fastest current CPU core frequency in MHz (one entity per device).
+
+    Replaces the per-core ``frequencies`` attribute blob that used to ride
+    the rarely-changing governor entity; the value is quantized/deadbanded
+    like the other numeric telemetry.
+    """
+
+    _section_name = "cpu"
+    _state_quantum = 0.1
+    _state_deadband = 1.0
+    _attr_translation_key = "cpu_frequency"
+    _attr_device_class = SensorDeviceClass.FREQUENCY
+    _attr_icon = "mdi:sine-wave"
+    _attr_native_unit_of_measurement = "MHz"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
     @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def native_value(self) -> float | None:
         cpu = self._section()
-        return {"frequencies": _core_frequencies(cpu or {})}
+        frequencies = _core_frequencies(cpu or {})
+        if not frequencies:
+            return None
+        return max(frequencies.values()) / 1000.0
 
 
 class GpuUtilizationSensor(JetsonSensor):
     """GPU load."""
 
     history_len = 120  # sparkline ring
+    _state_quantum = 0.1
+    _state_deadband = 0.5
 
     _section_name = "gpu"
     _attr_translation_key = "gpu_utilization"
@@ -121,11 +149,14 @@ class GpuFrequencySensor(JetsonSensor):
     """Current GPU frequency in MHz; min/max as attributes."""
 
     _section_name = "gpu"
+    _state_quantum = 0.1
+    _state_deadband = 1.0
     _attr_translation_key = "gpu_frequency"
     _attr_device_class = SensorDeviceClass.FREQUENCY
     _attr_icon = "mdi:sine-wave"
     _attr_native_unit_of_measurement = "MHz"
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = frozenset({"throttle_counters_us"})
 
     @property
     def native_value(self) -> float | None:
@@ -155,14 +186,14 @@ class EngineLoadSensor(JetsonSensor):
 
     A missing/``None`` load renders unavailable, never 0.
 
-    Enabled by default: engine rows gate on the served ``engines``
-    section (presence — the same data-driven rule as every entity), not
-    a second registry flag; the pre-flip disabled rows are healed by the
-    setup migration.
+    Detail row: opt-in through the entity registry (the old default was
+    enabled; existing rows are disabled by the one-time entry v2 migration).
     """
 
     _section_name = "engines"
-    _attr_entity_registry_enabled_default = True
+    _state_quantum = 0.1
+    _state_deadband = 0.5
+    _attr_entity_registry_enabled_default = False
     _attr_icon = "mdi:engine"
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -199,6 +230,8 @@ class MemoryUsedSensor(JetsonSensor):
     history_len = 120  # sparkline ring
 
     _section_name = "memory"
+    _state_quantum = 0.01
+    _state_deadband = 0.05
     _attr_translation_key = "memory_used"
     _attr_device_class = SensorDeviceClass.DATA_SIZE
     _attr_icon = "mdi:memory"
@@ -218,9 +251,18 @@ class MemoryUsedSensor(JetsonSensor):
     def extra_state_attributes(self) -> dict[str, Any]:
         memory = self._section()
         ram, _, _ = _memory_views(memory or {})
+        total_gib = _mib_to_gib(ram.get("total_mib"))
+        used_gib = self.native_value
+        # Derive percent from the stabilized published state so the attr
+        # holds with the deadband (raw percent jitter re-wrote held rows).
+        percent = (
+            round(100.0 * used_gib / total_gib, 1)
+            if isinstance(used_gib, int | float) and total_gib
+            else None
+        )
         return {
-            "percent": ram.get("percent"),
-            "total_gib": _mib_to_gib(ram.get("total_mib")),
+            "percent": percent,
+            "total_gib": None if total_gib is None else round(total_gib, 2),
         }
 
 
@@ -228,6 +270,8 @@ class SwapUsedSensor(JetsonSensor):
     """SWAP used in GiB with percent attribute."""
 
     _section_name = "memory"
+    _state_quantum = 0.01
+    _state_deadband = 0.05
     _attr_translation_key = "swap_used"
     _attr_device_class = SensorDeviceClass.DATA_SIZE
     _attr_icon = "mdi:file-swap"
@@ -247,9 +291,16 @@ class SwapUsedSensor(JetsonSensor):
     def extra_state_attributes(self) -> dict[str, Any]:
         memory = self._section()
         _, swap, _ = _memory_views(memory or {})
+        total_gib = _mib_to_gib(swap.get("total_mib"))
+        used_gib = self.native_value
+        percent = (
+            round(100.0 * used_gib / total_gib, 1)
+            if isinstance(used_gib, int | float) and total_gib
+            else None
+        )
         return {
-            "percent": swap.get("percent"),
-            "total_gib": _mib_to_gib(swap.get("total_mib")),
+            "percent": percent,
+            "total_gib": None if total_gib is None else round(total_gib, 2),
         }
 
 
@@ -257,6 +308,8 @@ class EmcUtilizationSensor(JetsonSensor):
     """EMC (memory controller) utilization Ⓓ with frequency attributes."""
 
     _section_name = "memory"
+    _state_quantum = 0.1
+    _state_deadband = 0.5
     _attr_entity_registry_enabled_default = False
     _attr_translation_key = "emc_utilization"
     _attr_icon = "mdi:chip"
@@ -299,6 +352,7 @@ class UptimeSensor(JetsonSensor):
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.SECONDS
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _state_quantum = 60.0
     _attr_translation_key = "uptime"
     _section_name = "stats"
 

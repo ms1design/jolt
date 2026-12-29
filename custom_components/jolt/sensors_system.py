@@ -23,6 +23,8 @@ class DiskUsageSensor(JetsonSensor):
     """
 
     _section_name = "disk"
+    _state_quantum = 0.1
+    _state_deadband = 0.5
     _attr_device_class = SensorDeviceClass.DATA_SIZE
     _attr_native_unit_of_measurement = "GiB"
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -76,9 +78,16 @@ class DiskUsageSensor(JetsonSensor):
         record = self._current_record()
         if record is None:
             return {}
+        total_gib = record.get("total_gib")
+        used_gib = self.native_value
+        percent = (
+            round(100.0 * used_gib / total_gib, 1)
+            if isinstance(used_gib, int | float) and total_gib
+            else None
+        )
         attributes: dict[str, Any] = {
-            "total_gib": record.get("total_gib"),
-            "percent": record.get("percent"),
+            "total_gib": None if total_gib is None else round(total_gib, 2),
+            "percent": percent,
         }
         if (mount := record.get("mount")) is not None:
             attributes["mount"] = mount

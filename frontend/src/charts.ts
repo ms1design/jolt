@@ -223,7 +223,7 @@ export const CHART_HOUR_CHOICES = [1, 6, 24, 72, 168] as const;
 export const DEFAULT_CHART_HOURS = 24;
 
 /** ── Chart density ─────────────────────────────────────────────────
- * The recorder stores every 1 s agent push — tens of thousands of
+ * The recorder stores the 2 s agent push (1 s opt-in) — tens of thousands of
  * points per window — and plotting them 1:1 into a ~100-unit viewBox
  * is ink soup. Native HA plots per-pixel buckets; so do we: the card
  * decimates to a point BUDGET with min-max pairing (peaks survive),

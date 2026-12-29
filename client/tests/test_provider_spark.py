@@ -1061,3 +1061,54 @@ def test_parse_performance_block_nothing_active() -> None:
 def test_parse_performance_block_garbage_is_none() -> None:
     assert parse_performance_block("no gpu section here") is None
     assert parse_performance_block("") is None
+
+
+async def test_snapshot_stats_uptime_read_failure_degrades_and_recovers() -> None:
+    """/proc/uptime failure serves nulls (never fabricated uptime) and recovers."""
+    files = {**SPARK_FILES, PROC_UPTIME: ["100.0 0.0", None, "50.0 0.0"]}
+    provider, _ = make_provider(files=files)
+    first = (await provider.snapshot(["stats"]))["stats"]
+    assert first["uptime_s"] == 100.0 and first["boot_time"] is not None
+    failed = (await provider.snapshot(["stats"]))["stats"]
+    assert failed["uptime_s"] is None
+    assert failed["boot_time"] is None
+    rebooted = (await provider.snapshot(["stats"]))["stats"]
+    assert rebooted["uptime_s"] == 50.0
+    assert rebooted["boot_time"] != first["boot_time"]
+
+
+async def test_snapshot_stats_boot_time_reanchors_after_clock_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A wall-clock step re-anchors boot_time instead of freezing it."""
+    import jolt_agent.providers.spark_provider as spark_module
+
+    files = {**SPARK_FILES, PROC_UPTIME: ["100.0 0.0", "101.0 0.0", "101.0 0.0"]}
+    provider, _ = make_provider(files=files)
+    now = [1_700_000_000.0]
+    monkeypatch.setattr(spark_module.time, "time", lambda: now[0])
+    first = (await provider.snapshot(["stats"]))["stats"]
+    # Same wall-clock pace on the next sample → cached epoch stays stable.
+    now[0] += 1.0
+    second = (await provider.snapshot(["stats"]))["stats"]
+    assert second["boot_time"] == first["boot_time"]
+    # NTP-style jump forward re-anchors the epoch (uptime stays ~101 s).
+    now[0] += 60.0
+    stepped = (await provider.snapshot(["stats"]))["stats"]
+    assert stepped["boot_time"] != first["boot_time"]
+
+
+async def test_snapshot_stats_boot_time_cached_within_boot() -> None:
+    """boot_time stays stable across reads; reboot (uptime drop) recomputes."""
+    files = {
+        **SPARK_FILES,
+        PROC_UPTIME: ["100.0 0.0", "101.0 0.0", "50.0 0.0"],
+    }
+    provider, _ = make_provider(files=files)
+    first = (await provider.snapshot(["stats"]))["stats"]
+    second = (await provider.snapshot(["stats"]))["stats"]
+    assert first["boot_time"] == second["boot_time"]
+    assert second["uptime_s"] == 101.0
+    rebooted = (await provider.snapshot(["stats"]))["stats"]
+    assert rebooted["boot_time"] != first["boot_time"]
+    assert rebooted["uptime_s"] == 50.0

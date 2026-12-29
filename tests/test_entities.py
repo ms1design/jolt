@@ -9,7 +9,6 @@ integration must understand both.
 
 from __future__ import annotations
 
-import math
 from dataclasses import replace
 from typing import Any
 
@@ -76,7 +75,7 @@ META: dict[str, Any] = {
     "agent": "0.1.0",
     "device_id": DEVICE_ID,
     "uptime": 3600.5,
-    "interval": 1.0,
+    "interval": 2.0,
     "capabilities": IDENTITY_PAYLOAD["capabilities"],
 }
 
@@ -84,7 +83,7 @@ SPARK_META: dict[str, Any] = {
     "agent": "0.1.0",
     "device_id": DEVICE_ID,
     "uptime": 3600.5,
-    "interval": 1.0,
+    "interval": 2.0,
     "capabilities": {
         "providers": ["spark"],
         "controls": ["power", "drop_caches", "fan", "suspend"],
@@ -392,6 +391,27 @@ def _entity_id(hass: HomeAssistant, entry: MockConfigEntry, suffix: str) -> str 
     return reg.entity_id if reg is not None else None
 
 
+async def _enable_detail_sensors(
+    hass: HomeAssistant, entry: MockConfigEntry, *suffixes: str
+) -> None:
+    """Opt in registry-disabled detail sensors for one test entry."""
+    registry = er.async_get(hass)
+    entries = _registry_entries(hass, entry)
+    changed = False
+    for suffix in suffixes:
+        reg = entries.get(f"{DEVICE_ID}-{suffix}")
+        if (
+            reg is not None
+            and reg.entity_id is not None
+            and reg.disabled_by is not None
+        ):
+            registry.async_update_entity(reg.entity_id, disabled_by=None)
+            changed = True
+    if changed:
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+
+
 # ------------------------------------------------------------- device info --
 
 
@@ -545,14 +565,10 @@ async def test_scalar_sensor_entities(
 
     memory = _state(hass, entry, "memory_used")
     assert memory is not None
-    assert math.isclose(float(memory.state), 3254680 / 1024 / 1024, rel_tol=1e-9)
+    assert float(memory.state) == round(3254680 / 1024 / 1024, 2)
     assert memory.attributes["unit_of_measurement"] == "GiB"
-    assert math.isclose(
-        memory.attributes["percent"], 100 * 3254680 / 7746560, rel_tol=1e-9
-    )
-    assert math.isclose(
-        memory.attributes["total_gib"], 7746560 / 1024 / 1024, rel_tol=1e-9
-    )
+    assert memory.attributes["percent"] == round(100 * 3254680 / 7746560, 1)
+    assert memory.attributes["total_gib"] == round(7746560 / 1024 / 1024, 2)
 
     swap = _state(hass, entry, "swap_used")
     assert swap is not None and swap.state == "0.0"
@@ -576,14 +592,15 @@ async def test_temperature_and_power_zone_entities(
     # Offline zones were dropped agent-side — no entity ever existed for them.
     assert _entity_id(hass, entry, "temperature_tboard") is None
 
+    await _enable_detail_sensors(hass, entry, "power_vdd_in")
     rail = _state(hass, entry, "power_vdd_in")
     assert rail is not None
-    assert rail.state == "4.228"
+    assert rail.state == "4.23"
     assert rail.attributes["device_class"] == SensorDeviceClass.POWER
     assert rail.attributes["unit_of_measurement"] == "W"
 
     total = _state(hass, entry, "power_total")
-    assert total is not None and total.state == "6.584"
+    assert total is not None and total.state == "6.58"
 
 
 async def test_temperature_zone_limits_attributes(
@@ -719,7 +736,7 @@ async def test_fan_stats_and_disk_entities(
     # Elapsed duration (seconds), not a boot timestamp
     assert uptime.attributes["device_class"] == SensorDeviceClass.DURATION
     assert uptime.attributes["unit_of_measurement"] == "s"
-    assert uptime.state == "5085.0"  # board uptime from stats — NOT meta.uptime
+    assert uptime.state == "5100.0"  # board uptime rounded to the minute
 
 
 async def test_uptime_unavailable_without_board_uptime(
@@ -773,12 +790,11 @@ def _slug(name: str) -> str:
 async def test_disabled_by_default_entities_are_registered_disabled(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Ⓓ rows exist but registry-disabled: EMC only.
+    """High-cardinality detail rows are opt-in (registry-disabled).
 
-    Cpu core utilization + governor are DEFAULT-ENABLED — they must
-    carry live states right away, never sit hidden behind a registry flag
-    reporting "unavailable". The engine rows joined them (the noise guard
-    is the SECTION option; opting in visibly yields visible entities).
+    EMC, per-core CPU, individual power rails, codec blocks and engine
+    loads start disabled-by-integration; aggregates (CPU/GPU/memory,
+    ``power_total``, temperatures, fan, governor) stay default-enabled.
     """
     entry = await _setup_entry(
         hass, aioclient_mock, status_payload=full_jtop_status_payload()
@@ -787,6 +803,13 @@ async def test_disabled_by_default_entities_are_registered_disabled(
 
     disabled_suffixes = [
         "emc_utilization",
+        "cpu_core_0_utilization",
+        "cpu_core_1_utilization",
+        "power_vdd_in",
+        "power_vdd_cpu_gpu_cv",
+        "engine_ape_load",
+        "engine_vic_load",
+        "engine_nvdec_load",
     ]
     for suffix in disabled_suffixes:
         reg = entries.get(f"{DEVICE_ID}-{suffix}")
@@ -795,19 +818,16 @@ async def test_disabled_by_default_entities_are_registered_disabled(
         # Disabled entities carry no state.
         assert _state(hass, entry, suffix) is None
 
-    # Engines: section served ⇒ registered ENABLED (value rules apply
-    # per engine — VIC has a load, the None-load rows sit unavailable).
-    for suffix in ("engine_ape_load", "engine_vic_load", "engine_nvdec_load"):
-        reg = entries.get(f"{DEVICE_ID}-{suffix}")
-        assert reg is not None, f"missing {suffix}"
-        assert reg.disabled_by is None, suffix
-    assert _state(hass, entry, "engine_vic_load").state == "4.0"
-    assert _state(hass, entry, "engine_ape_load").state == "unavailable"
-
+    # Aggregates stay visible, including the total power the card needs.
     governor = _state(hass, entry, "cpu_governor")
     assert governor is not None and governor.state == "orie"
-    core = _state(hass, entry, "cpu_core_0_utilization")
-    assert core is not None and core.state == "5.0"
+    total = _state(hass, entry, "power_total")
+    assert total is not None and total.state == "6.58"
+    assert entries[f"{DEVICE_ID}-power_total"].disabled_by is None
+
+    # Opting a detail row in surfaces its value (and survives a reload).
+    await _enable_detail_sensors(hass, entry, "cpu_core_0_utilization")
+    assert _state(hass, entry, "cpu_core_0_utilization").state == "5.0"
 
     # The offline core (index 5) was dropped agent-side — never registered.
     assert f"{DEVICE_ID}-cpu_core_5_utilization" not in entries
@@ -838,6 +858,44 @@ def test_history_ring_uses_the_single_write_path() -> None:
 
     assert writes == [1]  # one write: super()'s, after the ring record
     assert sensor.extra_state_attributes == {"history": [12.5]}
+
+
+def test_history_ring_dedupes_unchanged_values_and_is_unrecorded() -> None:
+    """Unchanged readings must not mutate the ``history`` attribute list (the
+    recorder resolves every changed attr dict to a new state row); a changed
+    reading appends one point. The ring is also excluded from the recorder's
+    stored attribute blob."""
+
+    class _FakeCoordinator:
+        def __init__(self, snapshot: Any) -> None:
+            self.data = snapshot
+            self.available = True
+
+    snapshot = parse_status_payload(valid_status_payload())  # cpu user 12.5
+    coordinator = _FakeCoordinator(snapshot)
+    sensor = CpuUtilizationSensor(
+        coordinator,  # type: ignore[arg-type]
+        device_id=DEVICE_ID,
+        identity={},
+        suffix="cpu_utilization",
+    )
+    sensor.async_write_ha_state = lambda: None  # type: ignore[method-assign]
+    assert CpuUtilizationSensor._unrecorded_attributes == frozenset({"history"})
+
+    sensor._handle_coordinator_update()
+    first_attrs = dict(sensor.extra_state_attributes or {})
+    assert first_attrs == {"history": [12.5]}
+
+    # Identical snapshot/value: ring and attribute dict stay byte-identical.
+    sensor._handle_coordinator_update()
+    assert dict(sensor.extra_state_attributes or {}) == first_attrs
+    assert dict(sensor.extra_state_attributes or {})["history"] == [12.5]
+
+    sections = dict(snapshot.sections)
+    sections["cpu"] = {"total": {"user": 37.5}}
+    coordinator.data = replace(snapshot, sections=sections)
+    sensor._handle_coordinator_update()
+    assert dict(sensor.extra_state_attributes or {})["history"] == [12.5, 37.5]
 
 
 async def test_entity_count_guard_default_enabled_budget(
@@ -967,7 +1025,7 @@ async def test_dynamic_core_appears_on_data_change(
 
     reg = _registry_entries(hass, entry).get(f"{DEVICE_ID}-cpu_core_5_utilization")
     assert reg is not None
-    assert reg.disabled_by is None  # cores are default-enabled
+    assert reg.disabled_by is er.RegistryEntryDisabler.INTEGRATION  # detail opt-in
 
 
 # ------------------------------------------------- DGX Spark flat shapes --
@@ -996,9 +1054,9 @@ async def test_spark_provider_shapes_are_understood(
     assert freq is not None and freq.state == "1500.0"
     assert freq.attributes["max_mhz"] == 2400.0
 
-    # memory: flat MiB record; the entity renders GiB.
+    # memory: flat MiB record; the entity renders GiB, quantized to 0.01.
     memory = _state(hass, entry, "memory_used")
-    assert memory is not None and memory.state == "48.828125"
+    assert memory is not None and memory.state == "48.83"
     assert memory.attributes["percent"] == 43.9
 
     # temperature: zones list; names lowercased into unique ids.
@@ -1022,7 +1080,7 @@ async def test_spark_provider_shapes_are_understood(
     assert f"{DEVICE_ID}-disk_usage_2" not in suffixes
     root = _state(hass, entry, "disk_usage_0")
     assert root is not None
-    assert math.isclose(float(root.state), 1.9e12 / 1024**3, rel_tol=1e-9)
+    assert float(root.state) == round(1.9e12 / 1024**3, 1)
     assert root.attributes["mount"] == "/"
     assert root.attributes["percent"] == 50.0
     second = _state(hass, entry, "disk_usage_1")
@@ -1135,10 +1193,11 @@ async def test_legacy_power_shape_still_feeds_rails_and_total(
         "tot": {"power": 6.584},
     }
     entry = await _setup_entry(hass, aioclient_mock, status_payload=payload)
+    await _enable_detail_sensors(hass, entry, "power_vdd_in")
     rail = _state(hass, entry, "power_vdd_in")
-    assert rail is not None and rail.state == "4.228"
+    assert rail is not None and rail.state == "4.23"
     total = _state(hass, entry, "power_total")
-    assert total is not None and total.state == "6.584"
+    assert total is not None and total.state == "6.58"
 
 
 async def test_power_total_unavailable_when_agent_has_no_reading(
@@ -1352,22 +1411,22 @@ async def test_cpu_governor_unavailable_when_agent_serves_none(
 async def test_legacy_registry_entries_migrated_on_setup(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Registry migration (pre-1.0 renames): pre-existing registry entries are
-    upgraded in place on the first sync —
+    """Entry v2 migration: old default-enabled detail rows become opt-in.
 
-    - old per-mountpoint ``disk_usage_N`` entries are removed (their restored
-      states would linger as "unavailable" ghosts);
-    - integration-disabled cpu core/governor rows are re-enabled (the new
-      default); a USER-disabled row is never touched.
+    - old per-mountpoint ``disk_usage_N`` entries are removed;
+    - enabled per-core CPU, power-rail, codec and engine rows are disabled
+      by integration (their values/payload stay registry-disabled);
+    - ``power_total`` and the governor stay enabled;
+    - a USER-disabled detail row is never touched;
+    - once migrated, a user's later opt-in survives reloads.
     """
     entry = await _setup_entry(
         hass, aioclient_mock, status_payload=full_jtop_status_payload()
     )
     registry = er.async_get(hass)
 
-    # simulate the pre-upgrade registry state: an old per-mountpoint disk
-    # entry plus integration-/user-disabled core rows. (The first setup
-    # already registered the cores — flip their flags explicitly.)
+    # Simulate a pre-v2 registry: detail rows were default-enabled (or
+    # user-disabled), plus an old per-mountpoint disk ghost.
     registry.async_get_or_create(
         "sensor",
         "jolt",
@@ -1375,51 +1434,56 @@ async def test_legacy_registry_entries_migrated_on_setup(
         config_entry=entry,
         suggested_object_id="legacy_disk_ghost",
     )
-    core_1 = registry.async_get_or_create(
-        "sensor",
-        "jolt",
-        f"{DEVICE_ID}-cpu_core_1_utilization",
-        config_entry=entry,
-    )
-    registry.async_update_entity(
-        core_1.entity_id or "", disabled_by=er.RegistryEntryDisabler.INTEGRATION
-    )
-    core_2 = registry.async_get_or_create(
-        "sensor",
-        "jolt",
-        f"{DEVICE_ID}-cpu_core_2_utilization",
-        config_entry=entry,
-    )
+    entries = _registry_entries(hass, entry)
+    for suffix in (
+        "cpu_core_1_utilization",
+        "engine_vic_load",
+        "power_vdd_in",
+    ):
+        registry.async_update_entity(
+            entries[f"{DEVICE_ID}-{suffix}"].entity_id or "",
+            disabled_by=None,
+        )
+    core_2 = entries[f"{DEVICE_ID}-cpu_core_2_utilization"]
     registry.async_update_entity(
         core_2.entity_id or "", disabled_by=er.RegistryEntryDisabler.USER
     )
-    # Engine rows predate the enabled-by-default flip too — the section
-    # is served by this fixture, so the migration must heal them.
-    engine = registry.async_get_or_create(
-        "sensor",
-        "jolt",
-        f"{DEVICE_ID}-engine_vic_load",
-        config_entry=entry,
-    )
-    registry.async_update_entity(
-        engine.entity_id or "", disabled_by=er.RegistryEntryDisabler.INTEGRATION
-    )
+    hass.config_entries.async_update_entry(entry, version=1)
 
-    # re-setup triggers a fresh _SensorSync (migration runs on first sync)
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
 
     entries = _registry_entries(hass, entry)
     # the legacy per-mount disk entry is gone (dedupe → single disk_usage)
     assert f"{DEVICE_ID}-disk_usage_9" not in entries
-    # integration-disabled cores are re-enabled; user-disabled stay untouched
-    assert entries[f"{DEVICE_ID}-cpu_core_1_utilization"].disabled_by is None
+    # old default-enabled detail rows are now registry-disabled
+    for suffix in (
+        "cpu_core_1_utilization",
+        "engine_vic_load",
+        "power_vdd_in",
+    ):
+        assert (
+            entries[f"{DEVICE_ID}-{suffix}"].disabled_by
+            is er.RegistryEntryDisabler.INTEGRATION
+        ), suffix
+    # user-disabled row keeps its user disable reason
     assert (
         entries[f"{DEVICE_ID}-cpu_core_2_utilization"].disabled_by
         is er.RegistryEntryDisabler.USER
     )
-    # …and the engine row joins: served section ⇒ healed.
-    assert entries[f"{DEVICE_ID}-engine_vic_load"].disabled_by is None
+    # aggregates stay visible
+    assert entries[f"{DEVICE_ID}-power_total"].disabled_by is None
+    assert entries[f"{DEVICE_ID}-cpu_governor"].disabled_by is None
+
+    # A user opt-in after the one-time migration persists across reloads.
+    registry.async_update_entity(
+        entries[f"{DEVICE_ID}-cpu_core_1_utilization"].entity_id or "",
+        disabled_by=None,
+    )
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    entries = _registry_entries(hass, entry)
+    assert entries[f"{DEVICE_ID}-cpu_core_1_utilization"].disabled_by is None
 
     # The enabled-by-default flip for the jetson_clocks boot switch must
     # also heal registries created while it was default-disabled — HA
@@ -1546,6 +1610,7 @@ async def test_telemetry_icons_match_the_consolidation_table(
     entry = await _setup_entry(
         hass, aioclient_mock, status_payload=full_jtop_status_payload()
     )
+    await _enable_detail_sensors(hass, entry, "cpu_core_0_utilization")
     expected = {
         "fan_speed": "mdi:fan",
         "cpu_utilization": "mdi:cpu-64-bit",

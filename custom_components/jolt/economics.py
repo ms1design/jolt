@@ -294,51 +294,74 @@ class _LiveTracker:
 
     def update_window(
         self, tokens_delta: float, spend_total: float, price_configured: bool
-    ) -> None:
+    ) -> bool:
+        """Recompute the live display window; return True when it mutated."""
         if not self.active:
+            changed = (
+                self.window is not None
+                or self.spend_ref is not None
+                or self.tokens_pending != 0.0
+                or bool(self.prev)
+            )
             self.window = None
             self.spend_ref = None
             self.tokens_pending = 0.0
             self.prev.clear()
-            return
+            return changed
         if not price_configured:
+            changed = (
+                self.window is not None
+                or self.spend_ref is not None
+                or self.tokens_pending != 0.0
+            )
             self.window = None
             self.spend_ref = None
             self.tokens_pending = 0.0
-            return
+            return changed
+        changed = False
         pending = (
             tokens_delta if math.isfinite(tokens_delta) and tokens_delta > 0.0 else 0.0
         )
-        self.tokens_pending += pending
-        if not math.isfinite(self.tokens_pending):
-            # Reset a wedged/non-finite pending accumulator so future ticks
-            # can pair again instead of staying `inf` until idle.
-            self.tokens_pending = 0.0
-            self.window = None
-            return
+        if pending > 0.0:
+            before_pending = self.tokens_pending
+            self.tokens_pending += pending
+            if not math.isfinite(self.tokens_pending):
+                # Reset a wedged/non-finite pending accumulator so future ticks
+                # can pair again instead of staying `inf` until idle.
+                self.tokens_pending = 0.0
+                changed = before_pending != 0.0 or self.window is not None
+                self.window = None
+                return changed
+            changed = self.tokens_pending != before_pending
         if self.spend_ref is None:
             self.window = None
             self.spend_ref = spend_total
-            return
+            return True  # spend_ref moved from None
         if self.tokens_pending <= 0.0:
             # No new live token flow on this tick (duplicate/unscraped
             # sample): keep the last paired live window while active instead
             # of wiping it to None.
-            return
+            return changed
         delta_spend = spend_total - self.spend_ref
         if delta_spend <= 0.0:
+            changed = changed or self.window is not None
             self.window = None  # honest unknown: no spend accrued yet
-            return
+            return changed
         if not math.isfinite(delta_spend):
+            changed = changed or self.window is not None
             self.window = None
-            return
+            return changed
         marginal = delta_spend / (self.tokens_pending / 1_000_000.0)
         if not math.isfinite(marginal):
+            changed = changed or self.window is not None
             self.window = None
-            return
+            return changed
+        had_pending = self.tokens_pending > 0.0
+        changed = changed or had_pending or self.window != marginal
         self.window = marginal
         self.spend_ref = spend_total
         self.tokens_pending = 0.0
+        return changed
 
 
 @dataclass(frozen=True, slots=True)
@@ -669,12 +692,21 @@ class TokenEconomics:
         self._last_power = None
         self._current_w = None
 
-    def note_telemetry(self, sections: Mapping[str, Any] | None, now: float) -> None:
+    def note_telemetry(self, sections: Mapping[str, Any] | None, now: float) -> bool:
         """One telemetry tick: right-endpoint energy integration + spend attribution.
 
         The energy integral uses the latest power-total W sample × elapsed
         interval (right-endpoint rectangle), matching the documented math.
+        Returns True when a value read by an entity changed (so a suppressed
+        equal-snapshot refresh can still nudge economics listeners).
         """
+        before = (
+            self._device_ip,
+            self._current_w,
+            self._energy_kwh,
+            self._spend_total,
+            self._unattributed_kwh,
+        )
         if not isinstance(sections, Mapping):
             sections = {}
         self._device_ip = extract_device_ip(sections.get("board"))
@@ -682,32 +714,56 @@ class TokenEconomics:
         self._current_w = total_w
         if total_w is None:
             self._last_power = None
-            return  # missing power sample breaks the integration baseline
+            return before != (
+                self._device_ip,
+                self._current_w,
+                self._energy_kwh,
+                self._spend_total,
+                self._unattributed_kwh,
+            )
         previous = self._last_power
         self._last_power = now
         if previous is None:
-            return  # first sample: no interval to integrate
+            return before != (
+                self._device_ip,
+                self._current_w,
+                self._energy_kwh,
+                self._spend_total,
+                self._unattributed_kwh,
+            )
         delta = now - previous
         if delta <= 0.0 or delta > MAX_INTEGRATION_GAP_SECONDS:
-            return  # suspend/long gap: never integrate a phantom interval
+            return before != (
+                self._device_ip,
+                self._current_w,
+                self._energy_kwh,
+                self._spend_total,
+                self._unattributed_kwh,
+            )
         kwh = total_w * delta / JOULES_PER_KWH
         self._energy_kwh += kwh
         if not (self.cost_tracking and self.price_per_kwh is not None):
             self._unattributed_kwh = 0.0
-            return
-        if self._tokens_flowing:
+        elif self._tokens_flowing:
             # Inference attribution rides the current services window's token
             # flow, not an instantaneous rate or the pairing accumulator.
             # Display currency end-to-end.
             self._spend_total += kwh * self.price_per_kwh
         else:
             self._unattributed_kwh += kwh
+        return before != (
+            self._device_ip,
+            self._current_w,
+            self._energy_kwh,
+            self._spend_total,
+            self._unattributed_kwh,
+        )
 
     # -- services tick ---------------------------------------------------------
 
     def note_services(
         self, servers: Sequence[tuple[ServerKey, Mapping[str, Any] | None]], now: float
-    ) -> None:
+    ) -> bool:
         """One metrics-feed tick: per-server rates + savings integration.
 
         ``servers`` pairs each (kind, port) with its record's ``metrics``
@@ -756,10 +812,22 @@ class TokenEconomics:
         # Live-world token flow over the current sampled_at span (display
         # pairing only — never the cumulative accounting accumulators).
         live_tokens_delta = 0.0
+        # True when this tick actually consumed a NEW scrape (or dropped a
+        # vanished server's state): the caller uses it to skip the fast-feed
+        # listener nudge on duplicate-stamp ticks that changed nothing.
+        consumed = False
         for sample in samples:
             key = sample.key
             if sample.proxy:
                 # pure metadata — never rates, never deltas.
+                if (
+                    key in self._rates
+                    or key in self._totals
+                    or key in self._prev
+                    or key in self._live.rates
+                    or key in self._live.prev
+                ):
+                    consumed = True
                 self._rates.pop(key, None)
                 self._totals.pop(key, None)
                 self._prev.pop(key, None)
@@ -770,6 +838,14 @@ class TokenEconomics:
                 # permanently metric-less engines stay out of the denominator.
                 if key in self._metric_capable:
                     metric_engines += 1
+                if (
+                    key in self._rates
+                    or key in self._totals
+                    or key in self._prev
+                    or key in self._live.rates
+                    or key in self._live.prev
+                ):
+                    consumed = True
                 self._rates.pop(key, None)
                 self._totals.pop(key, None)
                 self._prev.pop(key, None)
@@ -799,6 +875,7 @@ class TokenEconomics:
                     live_block_missing = True
             else:
                 self._live_capable.add(key)
+            consumed = True  # a fresh scrape landed for this engine
             live_tokens_delta += self._observe_live_sample(sample)
             assert sample.prompt is not None and sample.completion is not None
             sample_deltas = self._sample_deltas(sample, previous)
@@ -847,10 +924,17 @@ class TokenEconomics:
                     self._rates.pop(key, None)  # first sample / basis switch / reset
         for key in set(self._rates) | set(self._prev) | set(self._totals):
             if key not in seen:
+                consumed = True
                 self._rates.pop(key, None)
                 self._totals.pop(key, None)
                 self._prev.pop(key, None)
+        if set(self._live.rates) - seen or set(self._live.prev) - seen:
+            consumed = True
         self._live.prune(seen)
+        if not self._metric_capable <= seen:
+            consumed = True
+        if not self._live_capable <= seen:
+            consumed = True
         self._metric_capable.intersection_update(seen)
         self._live_capable.intersection_update(seen)
         # Engines-only rollup — every counted rate IS an engine (the proxy
@@ -898,8 +982,11 @@ class TokenEconomics:
         # Close (or honestly decline) this tick's marginal-cost window —
         # the savings/ledger accruals ride the pairing, not the raw tick,
         # so Σ savings == cloud$−energy$ over the same tokens.
-        self._pair_window(tokens_delta, completion_delta, model_deltas)
-        self._live.update_window(live_tokens_delta, self._spend_total, configured)
+        if self._pair_window(tokens_delta, completion_delta, model_deltas):
+            consumed = True
+        if self._live.update_window(live_tokens_delta, self._spend_total, configured):
+            consumed = True
+        return consumed
 
     def _observe_live_sample(self, sample: _ServerSample) -> float:
         """Feed one normalised sample's live block (display-only path)."""
@@ -987,7 +1074,7 @@ class TokenEconomics:
         tokens_delta: float,
         completion_delta: float,
         model_deltas: Mapping[str, float],
-    ) -> None:
+    ) -> bool:
         """try to close a windowed-marginal-cost window.
 
         The current window is recomputed per tick (a stale number is never
@@ -1017,30 +1104,42 @@ class TokenEconomics:
         over pairings that is exactly total cloud-$ minus total energy-$ on
         the same tokens. Display live tokens never enter this pairing.
         """
+        changed = (
+            self._accounting_window is not None
+            or self._window_tokens is not None
+            or self._decode_window is not None
+        )
         self._accounting_window = None
         self._window_tokens = None
         self._decode_window = None
         if not self.cost_tracking or self.price_per_kwh is None:
-            return
+            return changed
         # Accumulate BEFORE the baseline check: the first gated tick still
         # carries real token/model deltas that belong to the next pairing.
         # Mirror _LiveTracker.update_window: reject malformed incoming deltas
         # BEFORE accumulating so prior finite pending survives, and only
         # reset an accumulator that is itself already non-finite (defensive).
         if not math.isfinite(self._win_tokens_pending):
+            changed = changed or self._win_tokens_pending != 0.0
             self._win_tokens_pending = 0.0
-            return
+            return changed
         if not math.isfinite(tokens_delta):
             # Device-sum overflow tick (finite per-engine deltas summing to
             # inf): skip the malformed tick whole so prior finite pending
             # tokens/completions/model deltas survive and the spend baseline
             # holds (no reset path consumes spend).
-            return
+            return changed
         if tokens_delta > 0.0:
             pending_tokens = self._win_tokens_pending + tokens_delta
-            if math.isfinite(pending_tokens):
+            if (
+                math.isfinite(pending_tokens)
+                and pending_tokens != self._win_tokens_pending
+            ):
                 self._win_tokens_pending = pending_tokens
+                changed = True
         if not math.isfinite(self._win_completion_pending):
+            if self._win_completion_pending != 0.0:
+                changed = True
             self._win_completion_pending = 0.0
         incoming_completion = (
             completion_delta
@@ -1048,8 +1147,12 @@ class TokenEconomics:
             else 0.0
         )
         pending_completion = self._win_completion_pending + incoming_completion
-        if math.isfinite(pending_completion):
+        if (
+            math.isfinite(pending_completion)
+            and pending_completion != self._win_completion_pending
+        ):
             self._win_completion_pending = pending_completion
+            changed = True
         for name, delta_model in model_deltas.items():
             if not math.isfinite(delta_model) or delta_model <= 0.0:
                 continue
@@ -1059,22 +1162,22 @@ class TokenEconomics:
             pending_model = base + delta_model
             # A finite pair overflowing the accumulator keeps the finite
             # base (the malformed delta is skipped, never prior pending).
-            self._model_pending[name] = (
-                pending_model if math.isfinite(pending_model) else base
-            )
+            if math.isfinite(pending_model) and pending_model != base:
+                self._model_pending[name] = pending_model
+                changed = True
         if self._win_spend_ref is None:
             # Defensive fallback: note_services seeds the baseline before the
             # pre-token flush, so this only guards direct callers.
             self._win_spend_ref = self._spend_total
-            return
+            return True
         delta_spend = self._spend_total - self._win_spend_ref
         if self._win_tokens_pending <= 0.0 or delta_spend <= 0.0:
-            return  # honest unknown: nothing to pair; references hold
+            return changed  # honest unknown: nothing to pair; references hold
         if not (math.isfinite(delta_spend) and math.isfinite(self._win_tokens_pending)):
-            return
+            return changed
         marginal = delta_spend / (self._win_tokens_pending / 1_000_000.0)
         if not math.isfinite(marginal):
-            return
+            return changed
         split_tokens = self._win_tokens_pending
         self._win_spend_ref = self._spend_total
         self._accounting_window = marginal
@@ -1112,6 +1215,7 @@ class TokenEconomics:
                 if math.isfinite(total_savings):
                     self._savings_total = total_savings
             self._savings_known = True
+        return True
 
     def _accrue_model_totals(
         self,

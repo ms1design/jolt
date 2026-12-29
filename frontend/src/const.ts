@@ -163,8 +163,9 @@ export const CLUSTER_POWER_BAR_W = 240;
 export const DEVICE_TEMP_BAR_C = 100;
 
 /** Display-only EMA weight for the CPU % readout — 0.35 settles
- * <2 s behind a 1 s stream while flattening the jtop sawtooth. Not a
- * config: the card is a monitor, the smooth must not drift per user. */
+ * <2 s behind the default 2 s stream (1 s floor) while flattening the jtop
+ * sawtooth. Not a config: the card is a monitor, the smooth must not drift
+ * per user. */
 export const CPU_EMA_ALPHA = 0.35;
 
 /** Sections eligible for a history sparkline; the costs chart sparks the
@@ -231,6 +232,7 @@ export const DEFAULT_GAUGE_KEYS = [
 export const ENTITY_SUFFIX = {
   // sensors (sensor.py)
   cpu: "cpu_utilization",
+  cpuFrequency: "cpu_frequency",
   cpuGovernor: "cpu_governor",
   gpu: "gpu_utilization",
   gpuFrequency: "gpu_frequency",

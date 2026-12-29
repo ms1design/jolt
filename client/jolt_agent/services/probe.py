@@ -33,7 +33,7 @@ Loopback-only detection of local inference servers:
 Custom user probes (the options UI injects this shape via
 ``ServicesProber.apply_options`` / ``add_custom_probe``)::
 
-    {"services": {"interval": 60, "metrics_interval": 2,
+    {"services": {"interval": 60, "metrics_interval": 5,
                   "litellm_key": "sk-…", "litellm_port": 4000,
                   "probes": [{"name": "jan", "port": 1337,
                               "path": "/v1/models"}],
@@ -115,7 +115,7 @@ LOGGER = logging.getLogger("jolt_agent.services")
 DEFAULT_SCAN_INTERVAL = 60.0
 MIN_SCAN_INTERVAL = 5.0
 MAX_SCAN_INTERVAL = 3600.0
-DEFAULT_METRICS_INTERVAL = 2.0
+DEFAULT_METRICS_INTERVAL = 5.0
 MIN_METRICS_INTERVAL = 1.0
 MAX_METRICS_INTERVAL = 60.0
 PROBE_TIMEOUT = 1.0
@@ -972,6 +972,10 @@ class ServicesProber:
         if self._options_path is not None:
             self._load_persisted_options()
         self._payload: dict[str, Any] = _empty_payload(self.interval, self.metrics_interval)
+        # Serialized payload cache: the HA metrics feed GETs this route every
+        # ~2 s; json.dumps the unchanged cached dict only after a mutation.
+        self._payload_json: bytes | None = None
+        self._metrics_payload_json: bytes | None = None
 
     # -- registration API (options) ----------------------------------------
 
@@ -1283,11 +1287,48 @@ class ServicesProber:
                 "metrics_interval": self.metrics_interval,
             },
         }
+        self._payload_json = None
+        self._metrics_payload_json = None
         return self._payload
 
     def snapshot(self) -> dict[str, Any]:
         """The cached payload — the last completed scan (never re-scans)."""
         return self._payload
+
+    def payload_json(self) -> bytes:
+        """Cached compact JSON bytes of :meth:`snapshot` (rebuilt on mutation)."""
+        if self._payload_json is None:
+            self._payload_json = json.dumps(
+                self._payload, separators=(",", ":"), ensure_ascii=False
+            ).encode("utf-8")
+        return self._payload_json
+
+    def metrics_snapshot(self) -> dict[str, Any]:
+        """Compact hot-feed projection: only kind/port/metrics per server."""
+        servers = self._payload.get("servers")
+        projected: list[dict[str, Any]] = []
+        if isinstance(servers, list):
+            for record in servers:
+                if not isinstance(record, dict):
+                    continue
+                entry: dict[str, Any] = {
+                    "kind": record.get("kind"),
+                    "port": record.get("port"),
+                }
+                if "metrics" in record:
+                    entry["metrics"] = record["metrics"]
+                projected.append(entry)
+        return {"servers": projected}
+
+    def metrics_payload_json(self) -> bytes:
+        """Cached compact JSON bytes of :meth:`metrics_snapshot`."""
+        if self._metrics_payload_json is None:
+            self._metrics_payload_json = json.dumps(
+                self.metrics_snapshot(),
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode("utf-8")
+        return self._metrics_payload_json
 
     async def _fingerprint_kinds(
         self, ctx: _ProbeContext, kinds: Sequence[str]
@@ -1507,6 +1548,8 @@ class ServicesProber:
             return  # the server vanished while the scrape was in flight
         self._metrics_blocks[key] = metrics
         record["metrics"] = metrics
+        self._payload_json = None
+        self._metrics_payload_json = None
 
     def _current_record(self, key: tuple[str, int]) -> dict[str, Any] | None:
         servers = self._payload.get("servers")
@@ -1620,10 +1663,19 @@ KEY_SERVICES = web.AppKey("jolt_services", ServicesProber)
 
 
 async def handle_services(request: web.Request) -> web.Response:
-    """Serve the cached services snapshot (payload)."""
+    """Serve the cached services snapshot (pre-serialized bytes).
+
+    ``?metrics=1`` returns the compact hot-feed projection (kind/port/metrics
+    only); the default full payload keeps metadata for the slow scan.
+    """
     prober: ServicesProber | None = request.app.get(KEY_SERVICES)
-    payload = prober.snapshot() if prober is not None else _empty_payload(DEFAULT_SCAN_INTERVAL)
-    return web.json_response(payload)
+    metrics_only = request.query.get("metrics", "").lower() in ("1", "true", "yes")
+    if prober is not None:
+        body = prober.metrics_payload_json() if metrics_only else prober.payload_json()
+    else:
+        empty = {"servers": []} if metrics_only else _empty_payload(DEFAULT_SCAN_INTERVAL)
+        body = json.dumps(empty, separators=(",", ":")).encode("utf-8")
+    return web.Response(body=body, content_type="application/json")
 
 
 async def handle_services_options(request: web.Request) -> web.Response:

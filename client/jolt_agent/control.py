@@ -699,6 +699,14 @@ class ControlService:
         self.idempotency = IdempotencyCache(dedupe_window, clock)
         self._fan_state_path = self._state_dir / FAN_STATE_FILENAME
         self._gpu_clock_state_path = self._state_dir / GPU_CLOCK_STATE_FILENAME
+        # In-memory mirror of the applied GPU ceiling (the stats.gpu_clock_mhz
+        # serve key). Status frames hit this every tick; the state file is
+        # only re-read when its stat token changes (agent write or external
+        # edit/delete), never parsed on every frame.
+        self._gpu_clock_applied: int | None = None
+        self._gpu_clock_loaded = False
+        self._gpu_clock_token: tuple[int, int, int, int] | None = None
+        self._gpu_clock_rev = 0
         # The shipped sudoers asset hardcodes /var/lib/jolt-agent for
         # the jc baseline + tee targets — a non-default state dir silently
         # 502s jc/fan controls. Warn loudly ONCE per path (every app build
@@ -1594,6 +1602,37 @@ class ControlService:
             },
         )
 
+    @property
+    def gpu_clock_rev(self) -> int:
+        """Revision counter bumped when the applied GPU ceiling changes."""
+        return self._gpu_clock_rev
+
+    def _gpu_clock_state_token(self) -> tuple[int, int, int, int] | None:
+        """Cheap stat token of gpu_clock.json (None when absent)."""
+        try:
+            info = self._gpu_clock_state_path.stat()
+        except OSError:
+            return None
+        return (info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
+
+    @staticmethod
+    def _applied_from_state(state: Mapping[str, Any]) -> int | None:
+        applied = state.get("applied_mhz")
+        if isinstance(applied, bool) or not isinstance(applied, int):
+            return None
+        return applied
+
+    def _sync_gpu_clock_mirror(
+        self, state: Mapping[str, Any], token: tuple[int, int, int, int] | None
+    ) -> None:
+        """Refresh the served ceiling mirror after a validated state read/write."""
+        applied = self._applied_from_state(state)
+        if applied != self._gpu_clock_applied:
+            self._gpu_clock_rev += 1
+        self._gpu_clock_applied = applied
+        self._gpu_clock_token = token
+        self._gpu_clock_loaded = True
+
     async def gpu_clock_mhz(self) -> int | None:
         """The applied GPU ceiling — the ``stats.gpu_clock_mhz`` serve key.
 
@@ -1601,13 +1640,19 @@ class ControlService:
         its DEFAULT (never capped, or restored) — the integration's
         default-confirm reads exactly that distinction, mirroring how the
         nvpmodel mode rides the stats section.
+
+        Served from the in-memory mirror; the state file is re-read only
+        when its stat token changes (the agent's own writes refresh the
+        mirror directly).
         """
-        async with self._state_lock_for(self._gpu_clock_state_path):
-            state = await self._read_state(self._gpu_clock_state_path)
-        applied = state.get("applied_mhz")
-        if isinstance(applied, bool) or not isinstance(applied, int):
-            return None
-        return applied
+        if not self._gpu_clock_loaded or self._gpu_clock_state_token() != self._gpu_clock_token:
+            async with self._state_lock_for(self._gpu_clock_state_path):
+                if (
+                    not self._gpu_clock_loaded
+                    or self._gpu_clock_state_token() != self._gpu_clock_token
+                ):
+                    await self._read_state(self._gpu_clock_state_path)
+        return self._gpu_clock_applied
 
     async def apply_gpu_clock_boot(self) -> bool:
         """Re-apply the persisted GPU ceiling once per boot.
@@ -1755,7 +1800,7 @@ class ControlService:
             raise ControlError(502, "exec_failed", f"{what or command[0]} failed: {excerpt}")
         return result
 
-    async def _read_state(self, path: Path) -> dict[str, Any]:
+    async def _read_state_raw(self, path: Path) -> dict[str, Any]:
         def _read() -> dict[str, Any]:
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
@@ -1765,6 +1810,25 @@ class ControlService:
 
         return await asyncio.to_thread(_read)
 
+    async def _read_state(self, path: Path) -> dict[str, Any]:
+        if path != self._gpu_clock_state_path:
+            return await self._read_state_raw(path)
+        state: dict[str, Any] = {}
+        token_before: tuple[int, int, int, int] | None = None
+        token_after: tuple[int, int, int, int] | None = None
+        for _ in range(3):
+            token_before = self._gpu_clock_state_token()
+            state = await self._read_state_raw(path)
+            token_after = self._gpu_clock_state_token()
+            if token_after == token_before:
+                self._sync_gpu_clock_mirror(state, token_before)
+                return state
+        # A writer raced every retry: keep the last value but do not label it
+        # with a matching token; the next call re-reads.
+        self._sync_gpu_clock_mirror(state, None)
+        self._gpu_clock_loaded = False
+        return state
+
     async def _write_state(self, path: Path, data: dict[str, Any]) -> None:
         def _write() -> None:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1773,6 +1837,11 @@ class ControlService:
             )
 
         await asyncio.to_thread(_write)
+        if path == self._gpu_clock_state_path:
+            # Read the file back through the token-validated reader: an
+            # external writer racing our write must leave the mirror matching
+            # the actual on-disk state (never our payload under its token).
+            await self._read_state(path)
 
 
 # --------------------------------------------------------------------------

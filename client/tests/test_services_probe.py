@@ -891,7 +891,7 @@ async def test_vllm_without_server_info_still_vllm_via_metrics() -> None:
         (record,) = payload["servers"]
         assert record["kind"] == "vllm"
         assert record["version"] == "0.11.2"
-        assert payload["meta"]["metrics_interval"] == 2.0  # default
+        assert payload["meta"]["metrics_interval"] == 5.0  # default
         # The metrics scraper fills the cached record.
         assert record["metrics"]["prompt_tokens"] == 1500.0
     finally:
@@ -1938,7 +1938,7 @@ def test_apply_options_rejects_invalid_metrics_interval(bad_interval: object) ->
     prober = ServicesProber()
     with pytest.raises(ValueError, match=r"services\.metrics_interval"):
         prober.apply_options({"services": {"metrics_interval": bad_interval}})
-    assert prober.metrics_interval == 2.0
+    assert prober.metrics_interval == 5.0
 
 
 def test_persisted_huge_int_options_degrade_to_defaults(tmp_path: Path) -> None:
@@ -1952,7 +1952,7 @@ def test_persisted_huge_int_options_degrade_to_defaults(tmp_path: Path) -> None:
     )
     prober = ServicesProber(state_dir=state_dir)
     assert prober.interval == 60.0
-    assert prober.metrics_interval == 2.0
+    assert prober.metrics_interval == 5.0
 
 
 async def test_custom_probe_on_default_port_yields_one_record() -> None:

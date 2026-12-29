@@ -154,7 +154,7 @@ def _payload(caps: dict[str, Any], *, spark: bool = False) -> dict[str, Any]:
         "agent": "0.1.0",
         "device_id": DEVICE_ID,
         "uptime": 3600.5,
-        "interval": 1.0,
+        "interval": 2.0,
         "capabilities": caps,
     }
     return payload
@@ -214,6 +214,18 @@ async def _setup_orin(
         hass,
         aioclient_mock,
         status_payload=_payload(ORIN_CAPS),
+        identity_payload=_identity(ORIN_CAPS),
+    )
+
+
+async def _setup_orin_with_stats(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mode: str
+) -> MockConfigEntry:
+    """Set up the Orin entry serving ``nvp model`` = ``mode``."""
+    return await _setup_entry(
+        hass,
+        aioclient_mock,
+        status_payload=_payload_with_stats(ORIN_CAPS, {"nvp model": mode}),
         identity_payload=_identity(ORIN_CAPS),
     )
 
@@ -600,6 +612,41 @@ async def test_confirm_timeout_reverts_the_optimistic_state(
     )
     assert issue is not None
     assert issue.translation_key == "control_unconfirmed"
+
+
+async def test_equal_snapshot_push_confirms_pending_control(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """An identical push still resolves a pending control via sample ticks."""
+    entry = await _setup_orin_with_stats(hass, aioclient_mock, "MODE_0W")
+    select_id = _entity_id(hass, entry, "power_mode")
+    assert select_id is not None
+    mock_control(
+        aioclient_mock,
+        "nvpmodel",
+        json=_ack("nvpmodel", id=0, name="MODE_0W", requires_reboot=True),
+    )
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": select_id, "option": AMBER_OPTION},
+        blocking=True,
+    )
+    pending = hass.states.get(select_id)
+    assert pending is not None
+    assert pending.attributes["last_action"]["status"] == "pending"
+
+    coordinator = entry.runtime_data.coordinator
+    coordinator.async_set_updated_data(coordinator.data)  # equal-push path
+    await hass.async_block_till_done()
+    state = hass.states.get(select_id)
+    assert state is not None
+    assert state.state == AMBER_OPTION
+    assert state.attributes["last_action"]["status"] == "confirmed"
+    assert (
+        ir.async_get(hass).async_get_issue(DOMAIN, f"control_unconfirmed_{DEVICE_ID}")
+        is None
+    )
 
 
 # ------------------------------------------------------- gpu clock select --

@@ -2168,7 +2168,7 @@ async def test_scan_without_scraper_keeps_payload_backward_compatible() -> None:
         payload = await _scan(prober)
         (record,) = payload["servers"]
         assert "metrics" not in record  # new key only when the scrape is wired
-        assert payload["meta"]["metrics_interval"] == 2.0  # default cadence
+        assert payload["meta"]["metrics_interval"] == 5.0  # default cadence
     finally:
         await runner.cleanup()
 

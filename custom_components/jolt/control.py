@@ -407,9 +407,28 @@ class JetsonControlEntity(JetsonEntity):
         """True once the snapshot reports the pending target."""
         return bool(self._served_target() == pending.target)
 
+    async def async_added_to_hass(self) -> None:
+        """Also receive accepted-sample ticks (equal SSE pushes included)."""
+        await super().async_added_to_hass()
+        add_sample = getattr(self.coordinator, "async_add_sample_listener", None)
+        if callable(add_sample):
+            self.async_on_remove(add_sample(self._handle_coordinator_update))
+
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Resolve the pending command before the state is re-written."""
+        """Resolve the pending command before the state is re-written.
+
+        Runs from both the normal coordinator listener and the accepted-sample
+        tick; the per-sequence key dedupes the two paths for one sample while
+        still letting an identical-push tick confirm or time out a command.
+        """
+        key = (
+            getattr(self.coordinator, "accepted_seq", None),
+            bool(getattr(self.coordinator, "available", True)),
+        )
+        if getattr(self, "_last_update_key", None) == key:
+            return
+        self._last_update_key = key
         self._resolve_pending()
         super()._handle_coordinator_update()
 

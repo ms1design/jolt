@@ -301,7 +301,7 @@ class LLMServerBinarySensor(JetsonServicesEntity, BinarySensorEntity):
     """One detected inference server: reachability + probe attributes.
 
     ``on`` while the latest services scan serves the server; attributes carry
-    the probe detail (port, version, auth_required, last_seen). Rides the
+    the stable probe detail (port, version, auth_required). Rides the
     services coordinator — a services outage never darkens telemetry.
     """
 
@@ -337,12 +337,10 @@ class LLMServerBinarySensor(JetsonServicesEntity, BinarySensorEntity):
         record = self.record()
         if record is None:
             return None
-        snapshot = self.coordinator.data
         return {
             "port": record.port,
             "version": record.version,
             "auth_required": record.auth_required,
-            "last_seen": snapshot.meta.get("last_scan") if snapshot else None,
         }
 
 

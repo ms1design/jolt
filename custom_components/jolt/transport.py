@@ -17,7 +17,7 @@ import logging
 import math
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -85,6 +85,38 @@ class AgentSectionError:
     retryable: bool
 
 
+def _uptime_bucket(value: Any) -> Any:
+    """Board uptime bucketed to the UptimeSensor 60 s display quantum."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return value
+    number = float(value)
+    if not math.isfinite(number):
+        return value
+    return round(number / 60.0) * 60.0
+
+
+def _stable_sections(
+    sections: dict[str, dict[str, Any] | None],
+) -> dict[str, Any]:
+    """Equality projection of sections with board uptime bucketed.
+
+    ``stats.uptime`` / ``stats.uptime_s`` tick every frame; raw equality
+    would defeat the ``always_update=False`` fan-out suppression and empty
+    delta frames even though the UptimeSensor quantizes to 60 s anyway.
+    """
+    stable: dict[str, Any] = {}
+    for name, value in sections.items():
+        if name == "stats" and isinstance(value, dict):
+            stats = dict(value)
+            for key in ("uptime", "uptime_s"):
+                if key in stats:
+                    stats[key] = _uptime_bucket(stats[key])
+            stable[name] = stats
+        else:
+            stable[name] = value
+    return stable
+
+
 @dataclass(frozen=True, slots=True)
 class AgentSnapshot:
     """Typed view of ``GET /api/v1/status`` (schema/agent-v1.json).
@@ -98,11 +130,29 @@ class AgentSnapshot:
 
     agent: str
     device_id: str
-    uptime: float
+    # Agent-process uptime is informational only (the uptime sensor reads the
+    # board uptime from ``stats``); excluding it from equality lets an
+    # otherwise-identical poll snapshot suppress the entity listener fan-out.
+    uptime: float = field(compare=False)
     interval: float
     capabilities: dict[str, Any]
     sections: dict[str, dict[str, Any] | None]
     errors: dict[str, AgentSectionError]
+
+    def __eq__(self, other: object) -> bool:
+        """Compare stable fields; board uptime is bucketed to its 60 s state."""
+        if not isinstance(other, AgentSnapshot):
+            return NotImplemented
+        return (
+            self.agent == other.agent
+            and self.device_id == other.device_id
+            and self.interval == other.interval
+            and self.capabilities == other.capabilities
+            and _stable_sections(self.sections) == _stable_sections(other.sections)
+            and self.errors == other.errors
+        )
+
+    __hash__ = None  # type: ignore[assignment]
 
 
 @runtime_checkable
@@ -172,7 +222,10 @@ def parse_status_payload(payload: Any) -> AgentSnapshot:
     device_id = meta.get("device_id")
     if not isinstance(device_id, str) or not device_id:
         raise AgentPayloadError("meta.device_id is missing or empty")
-    uptime = _meta_number(meta, "uptime", allow_zero=True)
+    # Current SSE frames carry meta.uptime (schema + older clients require
+    # it); tolerate absence for legacy/alternative producers as 0.0 (never a
+    # sensor).
+    uptime = _meta_number(meta, "uptime", allow_zero=True) if "uptime" in meta else 0.0
     interval = _meta_number(meta, "interval", allow_zero=False)
     capabilities = meta.get("capabilities")
     if not isinstance(capabilities, dict):
@@ -235,11 +288,12 @@ def create_transport(
     ``mode: poll`` -> ``PollTransport`` (pull; the coordinator timer drives
     it); the default and ``mode: sse`` -> ``SSETransport`` (push stream,
     interval from ``resolve_interval``). Both carry the ``?sections=``
-    narrowing from ``CONF_TELEMETRY_SECTIONS`` (absent/empty option => the
-    agent's full canonical set). ``options_refresh`` runs on SSE
-    ``hello``/``notice`` so stored services options are re-pushed after a
-    restart/reconnect. Imports stay lazy to keep the transport modules
-    acyclic.
+    narrowing from ``CONF_TELEMETRY_SECTIONS`` (absent/empty option => no
+    ``sections`` parameter, so the agent serves its legacy full canonical
+    set — existing entries keep their engine sensors). ``options_refresh``
+    runs on SSE ``hello``/``notice`` so stored services options are re-pushed
+    after a restart/reconnect. Imports stay lazy to keep the transport
+    modules acyclic.
 
     """
     from .const import CONF_MODE, CONF_TELEMETRY_SECTIONS, DEFAULT_MODE, MODE_POLL

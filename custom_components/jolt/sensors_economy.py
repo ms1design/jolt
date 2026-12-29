@@ -81,6 +81,13 @@ class _EconomicsSensor(JetsonSensor):
         )
         self._economics = economics
 
+    async def async_added_to_hass(self) -> None:
+        """Also listen on the dedicated economics notification channel."""
+        await super().async_added_to_hass()
+        add_listener = getattr(self.coordinator, "async_add_economics_listener", None)
+        if callable(add_listener):
+            self.async_on_remove(add_listener(self._handle_coordinator_update))
+
     @property
     def _cost_enabled(self) -> bool:
         return self._economics.cost_tracking
@@ -156,6 +163,7 @@ class EnergySensor(_CumulativeSensor):
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_native_unit_of_measurement = "kWh"
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _state_quantum = 0.0001
     _attr_icon = "mdi:lightning-bolt"
     _attr_suggested_display_precision = 4
 
@@ -191,6 +199,7 @@ class JoulesPerTokenSensor(_EconomicsSensor):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:flash"
     _attr_suggested_display_precision = 3
+    _state_quantum = 0.001
 
     @property
     def native_value(self) -> float | None:
@@ -235,6 +244,18 @@ class TokenCostLocalSensor(_MoneySensor):
     _attr_icon = "mdi:cash"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 3
+    _state_quantum = 0.001
+    # Pairing-window audit attrs move while accrual ticks; keep them live for
+    # the card but out of the stored recorder attribute blob.
+    _unrecorded_attributes = frozenset(
+        {
+            "local_window",
+            "local_lifetime",
+            "local_decode_window",
+            "local_decode_lifetime",
+            "window_tokens",
+        }
+    )
 
     @property
     def native_value(self) -> float | None:
@@ -249,10 +270,10 @@ class TokenCostLocalSensor(_MoneySensor):
             "price_per_kwh": economics.price_per_kwh,
             "price_source": economics.price_source,
             "currency": economics.currency,
-            "w": economics.current_w,
-            "tok_s": economics.local_tok_s,
             # The windowed-marginal audit trail (attrs only —
             # the card renders the state; these are inert there).
+            # Live `w`/`tok_s` are intentionally absent: they change every
+            # tick and would mint a recorder row while the state is idle.
             "local_window": economics.local_window,
             "local_lifetime": economics.local_lifetime,
             "local_decode_window": economics.local_decode_window,
@@ -283,6 +304,8 @@ class TokenCostCloudSensor(_MoneySensor):
     _attr_icon = "mdi:cash-multiple"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 3
+    _state_quantum = 0.001
+    _unrecorded_attributes = frozenset({"per_model"})
 
     @property
     def native_value(self) -> float | None:
@@ -325,6 +348,7 @@ class TokenSavingsRateSensor(_MoneySensor):
     _attr_icon = "mdi:trending-up"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 3
+    _state_quantum = 0.001
 
     @property
     def native_value(self) -> float | None:
@@ -351,6 +375,8 @@ class TokenSavingsTotalSensor(_CumulativeSensor, _MoneySensor):
     _money_unit_suffix = ""
     _attr_state_class = SensorStateClass.TOTAL
     _attr_suggested_display_precision = 4
+    _state_quantum = 0.0001
+    _unrecorded_attributes = frozenset({"per_model"})
 
     @property
     def native_value(self) -> float | None:
@@ -430,6 +456,7 @@ class TokenSpendTotalSensor(_CumulativeSensor, _MoneySensor):
     _money_unit_suffix = ""
     _attr_state_class = SensorStateClass.TOTAL
     _attr_suggested_display_precision = 4
+    _state_quantum = 0.0001
 
     @property
     def native_value(self) -> float | None:

@@ -21,11 +21,11 @@
   ],
   "documentation": "https://github.com/ms1design/jolt/blob/main/README.md",
   "integration_type": "device",
-  "iot_class": "local_polling",
+  "iot_class": "local_push",
   "issue_tracker": "https://github.com/ms1design/jolt/issues",
   "quality_scale": "custom",
   "requirements": [],
-  "version": "0.1.6",
+  "version": "0.1.7",
   "zeroconf": [
     "_jolt._tcp.local."
   ]

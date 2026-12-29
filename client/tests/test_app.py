@@ -126,7 +126,7 @@ async def test_unknown_route_problem_envelope(
 
 @pytest.mark.parametrize(
     ("requested", "expected"),
-    [(0.01, 0.5), (100.0, 60.0), (5.0, 5.0), (0.5, 0.5), (60.0, 60.0)],
+    [(0.01, 1.0), (100.0, 60.0), (5.0, 5.0), (0.5, 1.0), (1.0, 1.0), (60.0, 60.0)],
 )
 def test_interval_clamp(requested: float, expected: float) -> None:
     assert clamp_interval(requested) == expected

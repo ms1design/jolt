@@ -31,7 +31,7 @@ flowchart LR
 
 - The agent exposes `GET /api/v1/status` and an SSE stream at `/api/v1/events`. The status payload is always the full snapshot; SSE starts every connection with a full keyframe and, when the client opts into `?delta=1`, follows with seq/epoch-stamped delta frames merged onto that base (a periodic keyframe and any reconnect reset the base to a fresh full frame). Frames are gzip-compressed when the client negotiates `Accept-Encoding: gzip` (q-values honoured; `Vary: Accept-Encoding` always sent).
 - Snapshots contain eleven optional sections: `stats`, `cpu`, `gpu`, `memory`, `temperature`, `power`, `fan`, `health`, `engines`, `disk`, `board`. A request without `?sections=` serves the full canonical set; clients can narrow with `?sections=` or the integration's `telemetry_sections` option. A missing section is `null`; provider failures appear as structured errors. The jtop process table (`cpu.processes`) is opt-in via `jolt-agent serve --include-processes`; it is omitted from default frames to keep per-tick payloads small.
-- The SSE stream sends a frame every second by default and a keepalive when idle. After two failed connections, Home Assistant switches to 5-second polling and retries the stream every 5 minutes in the background.
+- The SSE stream sends a frame every two seconds by default (1 s floor, 60 s ceiling) and a keepalive when idle. After two failed connections, Home Assistant switches to 5-second polling and retries the stream every 5 minutes in the background.
 - Entities become unavailable when the last successful snapshot is older than three update intervals. Values are never frozen or faked as live.
 - On agent restart or identity change, the integration re-reads `/api/v1/identity` so the installed version updates without a restart race.
 
@@ -46,7 +46,7 @@ flowchart LR
 ## Inference and costs
 
 - The agent scans a fixed set of local ports every 60 seconds for inference servers and LiteLLM proxies. A port is claimed only after fingerprint confirmation. Operator-added ports ride the same scan.
-- Token counters are scraped from counter-exposing engines every 2 seconds by default. Metrics scrapes have bounded time and response size so a slow engine cannot stall telemetry.
+- Token counters are scraped from counter-exposing engines every 5 seconds by default (1 s opt-in floor, 60 s ceiling). Metrics scrapes have bounded time and response size so a slow engine cannot stall telemetry. Numeric telemetry states are quantized/deadbanded before Home Assistant writes them, and high-cardinality detail sensors are opt-in.
 - Live rates feed tokens/s, J/token, and the real-time local cost/savings rate. Lifetime totals accrue only from completed counters, keeping live traffic out of the ledger.
 - Local cost pairs the spend-accumulator change with token changes over the same interval. Cloud cost uses LiteLLM per-token prices, including cache rates. Savings accrue only when both sides are measurable; otherwise sensors stay unknown.
 - Prices and currency come from the Home Assistant **Energy panel**. USD prices convert through an optional FX entity, the ECB daily feed, or a manual rate. Cost tracking gates only money sensors.

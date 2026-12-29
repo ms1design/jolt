@@ -281,8 +281,8 @@ export interface JoltDeviceCardConfig {
   charts?: Partial<Record<ChartSectionKey, ChartConfigValue>>;
   /**
    * Section-sparkline point budget — `low | balanced | high | full`
-   * (see `CHART_DENSITY_POINTS`). The recorder stores every 1 s push;
-   * the density decimates to a peak-preserving time-bucket budget
+   * (see `CHART_DENSITY_POINTS`). The recorder stores the default 2 s stream
+   * push (1 s opt-in); the density decimates to a peak-preserving time-bucket budget
    * before the path renders. Default `balanced`; the editor offers the
    * ladder with `full` as the raw escape hatch.
    */

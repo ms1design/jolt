@@ -256,7 +256,7 @@ async def test_boot_flag_command_ack_detaches_refresh_listener(
         assert coordinator.data is not None
         entity_id = _entity_id(hass, entry, "jetson_clocks_on_boot")
         assert entity_id is not None
-        listeners_before = len(coordinator._listeners)
+        listeners_before = len(coordinator._sample_listeners)
 
         aioclient_mock.post(
             agent_url(f"{API_V1_PREFIX}/control/jetson_clocks"),
@@ -275,7 +275,7 @@ async def test_boot_flag_command_ack_detaches_refresh_listener(
         )
         await hass.async_block_till_done()
 
-        assert len(coordinator._listeners) == listeners_before - 1
+        assert len(coordinator._sample_listeners) == listeners_before - 1
         coordinator.async_set_updated_data(replace(coordinator.data))
         await hass.async_block_till_done()
         assert fetch.await_count == 1
@@ -302,7 +302,7 @@ async def test_sensor_sync_steady_tick_reuses_existing_objects(
     assert existing_uptime_id is not None
     assert existing_cpu_id is not None
     before_uptime = _state(hass, entry, "uptime")
-    assert before_uptime is not None and before_uptime.state == "5085.0"
+    assert before_uptime is not None and before_uptime.state == "5100.0"
 
     created: list[str] = []
     original_init = JetsonSensor.__init__
@@ -329,7 +329,7 @@ async def test_sensor_sync_steady_tick_reuses_existing_objects(
     assert _entity_id(hass, entry, "uptime") == existing_uptime_id
     assert _entity_id(hass, entry, "cpu_utilization") == existing_cpu_id
     uptime = _state(hass, entry, "uptime")
-    assert uptime is not None and uptime.state == "6123.0"
+    assert uptime is not None and uptime.state == "6120.0"
     cpu_state = _state(hass, entry, "cpu_utilization")
     assert cpu_state is not None and cpu_state.state == "99.0"
 

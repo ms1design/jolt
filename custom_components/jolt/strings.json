@@ -102,7 +102,7 @@
             "data_description": {
               "services_scan_enabled": "Poll the agent's cached inference scan.",
               "services_scan_interval": "Seconds between scans (30–600).",
-              "metrics_interval": "Seconds between the agent's token-counter scrapes (1–60, default 2). The scan and the telemetry cadence stay untouched; the engine's rate math follows this cadence.",
+              "metrics_interval": "Seconds between the agent's token-counter scrapes (1–60, default 5; 1 s for faster live rates). The scan and the telemetry cadence stay untouched; the engine's rate math follows this cadence.",
               "services_extra_ports": "Comma-separated extra loopback ports for the agent to fingerprint (e.g. 6001, 9000). Pushed to the agent on save; agents without the options route keep scanning their default matrix.",
               "litellm_source": "Which LiteLLM connection this device uses: \"Global (shared across devices)\" reads the shared host/port/key that every entry inherits (edit from any device — it is one store); \"This device\" uses the per-device port/key fields below.",
               "litellm_host": "Global proxy host (shared store) — empty means \"the device itself\". Only read in Global mode; editing it from any device writes the shared store.",
@@ -157,7 +157,7 @@
             "data_description": {
               "mode": "sse streams telemetry (default); poll reads the status endpoint instead.",
               "interval": "Poll interval in seconds (floor 2 s).",
-              "stream_interval": "SSE stream interval in seconds (0.5–60).",
+              "stream_interval": "SSE stream interval in seconds (1–60, default 2).",
               "timeout_connect": "Seconds to establish a connection (default 5).",
               "timeout_response": "Seconds for the full response (default 10).",
               "log_level": "Verbosity of the integration logger.",
@@ -233,6 +233,9 @@
       }
     },
     "sensor": {
+      "cpu_frequency": {
+        "name": "cpu frequency"
+      },
       "cpu_governor": {
         "name": "cpu governor"
       },

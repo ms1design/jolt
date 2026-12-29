@@ -11,7 +11,7 @@ How Jolt calculates tokens/s, energy cost, cloud parity, and savings — and why
 
 ## Tokens and throughput
 
-The agent scrapes each detected engine's own metrics on loopback every 2 seconds by default:
+The agent scrapes each detected engine's own metrics on loopback every 5 seconds by default (1 s opt-in):
 
 - **vLLM** — prompt, generation, and cached prompt counters.
 - **Tensorfold** — the same counters, plus live prefill/decode rates from `/health`.

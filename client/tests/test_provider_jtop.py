@@ -1392,3 +1392,23 @@ async def test_engine_load_overlay_absent_tree_noop(monkeypatch: pytest.MonkeyPa
     engines = (await provider.snapshot(["engines"]))["engines"]
     assert engines["NVDEC"]["load"] is None
     assert engines["VIC"]["load"] == 4.0
+
+
+async def test_health_cache_ttl_bounded_by_requested_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Long agent interval must not serve health data older than ~1 s."""
+    seen: list[float | None] = []
+
+    def fake_collect(max_age: float | None = None) -> dict[str, Any]:
+        seen.append(max_age)
+        return {}
+
+    monkeypatch.setattr(jtop_providers, "collect", fake_collect)
+    provider = JTopyProvider(FakeJtop(), interval=10.0, devfreq_dir=ABSENT_DEVFREQ_DIR)
+    provider._read_section(FakeJtop(), "health")
+    assert seen and seen[0] is not None and seen[0] <= 0.9
+
+    short = JTopyProvider(FakeJtop(), interval=0.5, devfreq_dir=ABSENT_DEVFREQ_DIR)
+    short._read_section(FakeJtop(), "health")
+    assert seen[1] is not None and seen[1] <= 0.45

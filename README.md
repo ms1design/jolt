@@ -46,7 +46,7 @@
   <tr>
     <td width="33%" valign="top">
       <h3>📈&nbsp;Real-time everything</h3>
-      <p><b>Server-sent events, 1s cadence.</b> Per-core CPU + governor, GPU & engine loads, clocks, RAM/swap, thermals, disk.</p><br />
+      <p><b>Server-sent events, 2s cadence.</b> Aggregate CPU/GPU/memory, power total, temps, clocks, RAM/swap, disk; per-core, power-rail, codec and engine detail entities are opt-in.</p><br />
     </td>
     <td width="33%" valign="top">
       <h3>🔌&nbsp;Power & energy</h3>
@@ -265,7 +265,7 @@ Two cards, one bundle, a real editor, **served and loaded by the Jolt integratio
   </tr>
 </table>
 
-- **Device card** — hero gauges (order them), utilization chart with transient-aware smoothing, power rails, inference strip (tokens/s, models, cost row), device render matched from the registry model string.
+- **Device card** — hero gauges (order them), utilization chart with transient-aware smoothing, power total (power rails are opt-in detail entities), inference strip (tokens/s, models, cost row), device render matched from the registry model string. On first start after upgrading, the one-time detail-entity migration disables previously enabled per-core/power-rail/codec/engine rows; re-enable any row from the entity list (Settings → Devices & services → Jolt → Entities).
 - **Cluster card** — aggregate bars per member, degraded banner with click-through, cluster-level token/cost totals.
 - **Both** — `getConfigElement()` visual editors: pick entities from menus, toggle gauge keys, set smoothing; `getStubConfig()` sensible the moment you drop the card on the dashboard. Every option, editor-exposed or YAML-only: [docs/cards-configuration.md](docs/cards-configuration.md).
 

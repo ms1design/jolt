@@ -286,13 +286,13 @@ class ProviderRegistry:
                 part = await provider.snapshot(list(pending))
             except Exception:
                 for section in list(pending):
-                    found, value, failure = await _single_section(provider, section)
+                    found, value, section_failure = await _single_section(provider, section)
                     if found:
                         data[section] = value
                         pending.remove(section)
                         failures.pop(section, None)
-                    elif failure is not None:
-                        failures[section] = failure
+                    elif section_failure is not None:
+                        failures[section] = section_failure
             else:
                 if not isinstance(part, dict):
                     LOGGER.warning(
@@ -315,9 +315,9 @@ class ProviderRegistry:
                         failures.pop(section, None)
 
         for section in pending:
-            failure = failures.get(section)
-            if failure is not None:
-                errors[section] = failure
+            final_failure = failures.get(section)
+            if final_failure is not None:
+                errors[section] = final_failure
         return data, errors
 
 
@@ -336,7 +336,7 @@ def _build_jtop_provider(
         if not jtop_available():
             return None
         return JTopyProvider(
-            interval=interval if interval is not None else 1.0,
+            interval=interval if interval is not None else 2.0,
             include_processes=include_processes,
         )
     except Exception:

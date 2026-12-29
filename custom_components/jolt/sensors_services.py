@@ -45,6 +45,7 @@ class LLMServerModelsSensor(JetsonServicesEntity, SensorEntity):
     """
 
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = frozenset({"models"})
 
     def __init__(
         self,
@@ -136,6 +137,7 @@ class _LLMServerPhaseRateSensor(JetsonServicesEntity, SensorEntity):
     _attr_native_unit_of_measurement = _UNIT_TOK_PS
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 2
+    _metrics_driven = True
 
     _phase: str = ""
 
@@ -201,6 +203,7 @@ class _LLMServerTokensTotalSensor(JetsonServicesEntity, SensorEntity):
     _attr_native_unit_of_measurement = _UNIT_TOKENS
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
     _attr_suggested_display_precision = 0
+    _metrics_driven = True
 
     _phase: str = ""
 
@@ -281,6 +284,10 @@ class LLMServerTokensPerSecondSensor(JetsonServicesEntity, SensorEntity):
     _attr_native_unit_of_measurement = _UNIT_TOK_PS
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 2
+    _metrics_driven = True
+    # Dynamic model/lifetime/cache blob: live attrs feed the card, but it
+    # must not be persisted per-tick in the recorder.
+    _unrecorded_attributes = frozenset({"models"})
 
     def __init__(
         self,

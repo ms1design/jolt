@@ -244,7 +244,7 @@ async def test_hello_frame_first(
         assert hello.data["agent"] == __version__
         assert hello.data["device_id"]
         assert hello.data["rev"] >= 1
-        assert hello.data["interval"] == 0.5
+        assert hello.data["interval"] == 1.0  # default query 0.5 clamped to 1 s floor
 
 
 async def test_hello_survives_identity_get_failure(
@@ -280,7 +280,7 @@ async def test_status_frames_carry_ids_and_full_payload(
 
 @pytest.mark.parametrize(
     ("requested", "expected"),
-    [("400", 60.0), ("0.01", 0.5), ("2.5", 2.5)],
+    [("400", 60.0), ("0.01", 1.0), ("2.5", 2.5)],
 )
 async def test_hello_reports_clamped_interval(
     config: AgentConfig,
@@ -540,16 +540,38 @@ async def test_status_frame_matches_status_endpoint(
             frame = await read_event(response, "status")
         assert frame.data["sections"] == body["sections"]
         assert frame.data["errors"] == body["errors"]
-        assert set(frame.data["meta"]) == set(body["meta"])
+        # SSE keeps meta.uptime (schema + older parser require it).
+        assert "uptime" in body["meta"]
+        assert "uptime" in frame.data["meta"]
         assert frame.data["meta"]["agent"] == body["meta"]["agent"]
         assert frame.data["meta"]["device_id"] == body["meta"]["device_id"]
-        # Whole-payload parity minus volatile meta (uptime/interval
-        # drift between the two assembly points) — any structural drift in
-        # capabilities/sections/errors now fails here, not downstream.
         volatile = {"uptime", "interval"}
         stream_meta = {k: v for k, v in frame.data["meta"].items() if k not in volatile}
         http_meta = {k: v for k, v in body["meta"].items() if k not in volatile}
         assert stream_meta == http_meta
+
+
+async def test_sse_status_frame_validates_against_schema(
+    config: AgentConfig, token: str, registry: ProviderRegistry
+) -> None:
+    """SSE full frames satisfy the shared statusPayload schema (incl. uptime)."""
+    try:
+        import jsonschema
+    except ModuleNotFoundError:  # pragma: no cover
+        pytest.skip("jsonschema dev extra missing")
+    schema_path = Path(__file__).resolve().parents[2] / "schema" / "agent-v1.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    app = make_app(config, token, registry=registry)
+    async with (
+        TestClient(TestServer(app)) as client,
+        open_stream(client, token) as response,
+    ):
+        await read_frame(response)  # hello
+        frame = await read_event(response, "status")
+    payload = dict(frame.data)
+    payload.pop("__epoch__", None)
+    payload.pop("__seq__", None)
+    jsonschema.Draft202012Validator(schema).validate(payload)
 
 
 async def test_events_require_auth(
@@ -753,6 +775,35 @@ def test_delta_envelope_diff_nodes_roundtrip_shape() -> None:
         "s": {"b": {"t": "v", "v": 2}},
         "r": ["a"],
     }
+
+
+def test_delta_envelope_ignores_volatile_uptime_but_keeps_wire_keys() -> None:
+    """meta.uptime changes do not dirty a delta; board uptime buckets to 60 s."""
+    old = {
+        "meta": {"uptime": 1.0, "agent": "0.1.7"},
+        "sections": {"stats": {"uptime": 5040.0, "CPU1": 7.0}},
+    }
+    new = {
+        "meta": {"uptime": 2.0, "agent": "0.1.7"},
+        "sections": {"stats": {"uptime": 5050.0, "CPU1": 7.0}},
+    }
+    assert events._delta_envelope(old, new)["__delta__"] == {
+        "t": "d",
+        "s": {},
+        "r": [],
+    }
+    crossed = {
+        "meta": {"uptime": 3.0, "agent": "0.1.7"},
+        "sections": {"stats": {"uptime": 5101.0, "CPU1": 7.0}},
+    }
+    node = events._delta_envelope(old, crossed)["__delta__"]
+    assert node["s"]["sections"]["s"]["stats"]["s"]["uptime"] == {
+        "t": "v",
+        "v": 5100.0,
+    }
+    assert "meta" not in node["s"]
+    # Full frames still carry the raw meta.uptime.
+    assert events._delta_envelope(None, new)["meta"]["uptime"] == 2.0
 
 
 async def test_delta_stream_sends_full_first_then_delta_frames(

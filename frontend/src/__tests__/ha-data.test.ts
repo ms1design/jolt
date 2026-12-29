@@ -66,13 +66,8 @@ describe("resolveDevice", () => {
       "sensor.jetson_orin_nx_16gb_power_vdd_gpu",
       "sensor.jetson_orin_nx_16gb_power_vin_sys_5v0",
     ]);
+    expect(resolved.cpuFrequency?.state).toBe("2601");
     expect(resolved.cpuGovernor?.state).toBe("schedutil");
-    expect(resolved.cpuGovernor?.attributes["frequencies"]).toEqual({
-      0: 2601000,
-      1: 2601000,
-      2: 2601000,
-      3: 2601000,
-    });
     expect(resolved.gpuFrequency?.state).toBe("1575");
     expect(resolved.jetsonClocksSwitch?.entity_id).toBe(
       "switch.jetson_orin_nx_16gb_jetson_clocks_switch",

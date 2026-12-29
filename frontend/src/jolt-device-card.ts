@@ -702,15 +702,21 @@ export class JoltDeviceCard extends JoltCardBase<JoltDeviceCardConfig> {
       : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
   }
 
-  /** CPU frequency from the governor's per-core kHz map (max core). */
+  /** CPU frequency (MHz) from the dedicated CPU frequency sensor.
+   * Legacy fallback: older integrations exposed per-core kHz under the
+   * governor's `frequencies` attribute. */
   private _cpuFreq(resolved: ResolvedDevice): number | null {
+    const direct =
+      resolved.cpuFrequency !== undefined
+        ? this._finite(resolved.cpuFrequency)
+        : null;
+    if (direct !== null) return direct;
     const raw = resolved.cpuGovernor?.attributes["frequencies"];
     if (raw === undefined || typeof raw !== "object") return null;
     const values = Object.values(raw as Record<string, unknown>)
       .map(parseFiniteNumber)
       .filter((value): value is number => value !== null);
     if (values.length === 0) return null;
-    // Agent contract: per-core values are kHz (sensor.py `_core_frequencies`).
     return Math.max(...values) / 1000;
   }
 
@@ -1139,19 +1145,28 @@ export class JoltDeviceCard extends JoltCardBase<JoltDeviceCardConfig> {
         ? this._finite(resolved.gpuFrequency)
         : null;
     const clockRows: unknown[] = [];
-    if (cpuFreq !== null && resolved.cpuGovernor !== undefined) {
-      const entity = resolved.cpuGovernor;
-      clockRows.push(
-        dataRow(
-          "CPU freq (governor)",
-          `${Math.round(cpuFreq)} MHz`,
-          () => this._moreInfo(entity.entity_id),
-          undefined,
-          "Fastest per-core frequency from the CPU governor sensor's frequencies attribute — opens the CPU governor entity",
-          entity.entity_id,
-          "CPU frequency from the CPU governor sensor — opens the CPU governor entity",
-        ),
-      );
+    if (cpuFreq !== null) {
+      const legacyCpu = resolved.cpuFrequency === undefined;
+      const entity = resolved.cpuFrequency ?? resolved.cpuGovernor;
+      if (entity !== undefined) {
+        const title = legacyCpu
+          ? "Fastest CPU core frequency from the legacy governor attribute — opens the CPU governor entity"
+          : "Fastest CPU core frequency — opens the CPU frequency entity";
+        const aria = legacyCpu
+          ? "CPU frequency (legacy governor attribute) — opens the CPU governor entity"
+          : "CPU frequency sensor — opens the CPU frequency entity";
+        clockRows.push(
+          dataRow(
+            "CPU freq",
+            `${Math.round(cpuFreq)} MHz`,
+            () => this._moreInfo(entity.entity_id),
+            undefined,
+            title,
+            entity.entity_id,
+            aria,
+          ),
+        );
+      }
     }
     if (gpuFreq !== null && resolved.gpuFrequency !== undefined) {
       const entity = resolved.gpuFrequency;
@@ -1235,14 +1250,15 @@ export class JoltDeviceCard extends JoltCardBase<JoltDeviceCardConfig> {
         : gpuFreq !== null
           ? `${Math.round(gpuFreq)} MHz`
           : "—";
+    const cpuFreqEntity = resolved.cpuFrequency ?? resolved.cpuGovernor;
     const clocksSummaryEntity =
-      cpuFreq !== null && resolved.cpuGovernor !== undefined
-        ? resolved.cpuGovernor
+      cpuFreq !== null && cpuFreqEntity !== undefined
+        ? cpuFreqEntity
         : gpuFreq !== null && resolved.gpuFrequency !== undefined
           ? resolved.gpuFrequency
           : undefined;
-    const clocksSummaryIsCpu =
-      cpuFreq !== null && resolved.cpuGovernor !== undefined;
+    const clocksSummaryIsCpu = cpuFreq !== null && cpuFreqEntity !== undefined;
+    const cpuFreqLegacy = resolved.cpuFrequency === undefined;
     if (hasClocks && visible("clocks")) {
       const summaryTarget =
         clocksSummaryEntity === undefined
@@ -1250,10 +1266,14 @@ export class JoltDeviceCard extends JoltCardBase<JoltDeviceCardConfig> {
           : {
               entityId: clocksSummaryEntity.entity_id,
               title: clocksSummaryIsCpu
-                ? "CPU frequency from the CPU governor sensor — opens the CPU governor entity"
+                ? cpuFreqLegacy
+                  ? "CPU frequency (legacy governor attribute) — opens the CPU governor entity"
+                  : "CPU frequency sensor — opens the CPU frequency entity"
                 : "GPU frequency as reported by the clock subsystem — opens the GPU frequency entity",
               ariaLabel: clocksSummaryIsCpu
-                ? `Open CPU governor details: ${clocksSummary}`
+                ? cpuFreqLegacy
+                  ? `Open legacy CPU governor frequency details: ${clocksSummary}`
+                  : `Open CPU frequency details: ${clocksSummary}`
                 : `Open GPU frequency details: ${clocksSummary}`,
               onClick: () => this._moreInfo(clocksSummaryEntity.entity_id),
             };

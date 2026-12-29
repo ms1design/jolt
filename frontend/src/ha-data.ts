@@ -36,7 +36,9 @@ export interface ResolvedDevice {
   /** `agent_connected` mapping: true/false; null when unknown. */
   online: boolean | null;
   cpu?: HaState;
-  /** CPU governor; its `frequencies` attr (kHz/core) feeds the freq row. */
+  /** CPU frequency (MHz, fastest core). */
+  cpuFrequency?: HaState;
+  /** CPU governor. */
   cpuGovernor?: HaState;
   gpu?: HaState;
   gpuFrequency?: HaState;
@@ -610,6 +612,8 @@ export function resolveDevice(
 
     if (domain === "sensor") {
       if (suffix === S.cpu && !resolved.cpu) resolved.cpu = state;
+      else if (suffix === S.cpuFrequency && !resolved.cpuFrequency)
+        resolved.cpuFrequency = state;
       else if (suffix === S.cpuGovernor && !resolved.cpuGovernor)
         resolved.cpuGovernor = state;
       else if (suffix === S.gpu && !resolved.gpu) resolved.gpu = state;

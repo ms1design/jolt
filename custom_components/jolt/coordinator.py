@@ -50,7 +50,7 @@ def resolve_interval(options: Mapping[str, Any]) -> float:
 
     ``mode: poll`` -> poll interval: default 5 s, floor 2 s (semantics,
     unchanged). Default and ``mode: sse`` -> stream interval clamped to
-    0.5–60 s (jtop ``interval_user`` bounds), default 1.0 s.
+    1–60 s, default 2.0 s.
     Garbage and non-finite values fall back to the mode's default.
     """
     if options.get(CONF_MODE, DEFAULT_MODE) == MODE_POLL:
@@ -75,7 +75,7 @@ def _resolve_poll_interval(options: Mapping[str, Any]) -> float:
 
 
 def _resolve_stream_interval(options: Mapping[str, Any]) -> float:
-    """Stream interval: default 1.0 s, clamped to 0.5–60 s.
+    """Stream interval: default 2.0 s, clamped to 1–60 s.
 
     Garbage and non-finite values (``NaN``/``inf``) fall back to the default.
     """
@@ -128,10 +128,14 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
         # entity listener notifications — time-integration consumers like
         # economics still need the elapsed sample tick).
         self._sample_listeners: list[Callable[[], None]] = []
+        # Dedicated economics listener channel: pricing/feed/economics-only
+        # updates nudge economics entities without re-rendering telemetry.
+        self._economics_listeners: list[Callable[[], None]] = []
         # Accepted-sample sequence for which the entity listener fan-out most
         # recently ran: lets a sample-only observer defer an economics nudge
         # until it knows HA is not about to fan out anyway.
         self._last_entity_notify_seq = 0
+        self._last_economics_notify_seq = 0
         # The SSE transport pushes into its coordinator : bind the push
         # target now that the coordinator exists. The poll transport has no
         # such hook (duck-typed: keeps the coordinator import-cycle free).
@@ -170,7 +174,37 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
     def async_update_listeners(self) -> None:
         """Notify entity listeners, recording which sample round ran."""
         self._last_entity_notify_seq = self._accepted_seq
+        self._last_economics_notify_seq = self._accepted_seq
         super().async_update_listeners()
+
+    @property
+    def last_economics_notify_seq(self) -> int:
+        """Accepted-sample sequence of the last economics listener fan-out."""
+        return self._last_economics_notify_seq
+
+    @callback
+    def async_add_economics_listener(
+        self, listener: Callable[[], None]
+    ) -> Callable[[], None]:
+        """Register a listener notified only for economics/derived changes."""
+        self._economics_listeners.append(listener)
+
+        @callback
+        def _remove() -> None:
+            if listener in self._economics_listeners:
+                self._economics_listeners.remove(listener)
+
+        return _remove
+
+    @callback
+    def async_notify_economics_listeners(self) -> None:
+        """Notify economics listeners without full telemetry entity fan-out."""
+        self._last_economics_notify_seq = self._accepted_seq
+        for listener in list(self._economics_listeners):
+            try:
+                listener()
+            except Exception:  # noqa: BLE001 — one bad listener never kills notify
+                _LOGGER.exception("economics listener failed")
 
     @callback
     def async_add_sample_listener(
@@ -208,6 +242,7 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
         flip — and its once-only log — is checked here too. Redundant with
         the loss-side timer refresh; essential for the recovery log.
         """
+        was_available = self.available
         stamp = self._transport_snapshot_timestamp()
         self.last_update_success_time = stamp if stamp is not None else utcnow()
         snap_monotonic = self._transport_snapshot_monotonic()
@@ -215,7 +250,19 @@ class JetsonCoordinator(TimestampDataUpdateCoordinator[AgentSnapshot]):
             snap_monotonic if snap_monotonic is not None else monotonic()
         )
         self._accepted_seq += 1
-        super().async_set_updated_data(data)
+        changed = data != self.data or not self.last_update_success or not was_available
+        if changed:
+            super().async_set_updated_data(data)
+        else:
+            # Identical frame: keep refresh scheduling + success stamping but
+            # skip the full entity listener fan-out (sample listeners still run
+            # so time-integration consumers see the elapsed tick).
+            self._async_unsub_refresh()
+            self._debounced_refresh.async_cancel()
+            self.data = data
+            self.last_update_success = True
+            if self._listeners:
+                self._schedule_refresh()
         self._async_note_availability(notify=False)
         self._async_notify_sample_listeners()
 

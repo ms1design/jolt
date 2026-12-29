@@ -892,9 +892,9 @@ class JTopyProvider:
         if section == "health":
             # sysfs/hwmon/NVML probes — independent of the jtop client; an
             # absent hwmon class yields None (no entities, never hollow).
-            # Cache for ~one sampling interval so repeated status frames /
-            # clients within a tick share one sysfs + NVML pass.
-            return collect(max_age=max(0.0, self._interval * 0.9))
+            # Cache for at most one second so a faster client request never
+            # gets stale health data when the agent config interval is long.
+            return collect(max_age=max(0.0, min(self._interval, 1.0) * 0.9))
         if section == "stats":
             return _collect_stats(client)
         if section == "fan":

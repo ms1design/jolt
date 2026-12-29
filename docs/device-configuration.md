@@ -40,6 +40,10 @@ Jolt uses one Home Assistant config entry per Jetson or DGX Spark host. Connecti
 | --- | --- | --- |
 | `telemetry_sections` | All except `engines` | Limit which agent sections feed sensors. Choices: `stats`, `cpu`, `gpu`, `memory`, `temperature`, `power`, `fan`, `health`, `engines`, `disk`, `board`. An empty selection falls back to the default set. Entries that never saved this option keep requesting the full canonical set (including `engines`) until the options form is saved. |
 
+High-cardinality detail entities — per-core CPU utilization (`cpu_core_*`), power rails (`power_*` except `power_total`), codec blocks (`codec_*`), and engine loads (`engine_*_load`) — are disabled by default to keep recorder writes light. Total power (`power_total`), CPU/GPU utilization and frequencies, temperatures, fan, memory, and token economics stay enabled. Enable any detail entity from the device page (**Settings → Devices & services → Jolt → Entities**, filter *disabled*) when you want per-core, per-rail, codec, or engine rows; the dashboard cards degrade cleanly when they are absent.
+
+**Upgrading from an entry created before the opt-in change:** the one-time entry v2 migration disables previously enabled detail rows (`cpu_core_*`, power rails, `codec_*`, `engine_*_load`) so recorder writes stop immediately; `power_total` and the aggregates stay enabled, and a row you disabled yourself keeps its user-disabled flag. Re-enable any row you want from the Entities list above. A stored `stream_interval` below the 1 s floor (for example an old `0.5 s` opt-in) is clamped to `1 s`; the default is `2 s`.
+
 ### Controls
 
 | Option | Default | Purpose |
@@ -54,7 +58,7 @@ Per-control overrides live under **Disabled controls** in Advanced.
 | --- | --- | --- |
 | `services_scan_enabled` | `true` | Scan the device for local inference servers. Turning this off also disables the pricing poll and service entities. |
 | `services_scan_interval` | `60` s (30–600) | How often inference servers are scanned. |
-| `metrics_interval` | `2` s (1–60) | Token-counter scrape cadence. Drives live tokens/s, J/token, and real-time cost rates. |
+| `metrics_interval` | `5` s (1–60) | Token-counter scrape cadence. Drives live tokens/s, J/token, and real-time cost rates. Lower to 1 s for faster live rates. |
 | `services_extra_ports` | empty | Extra loopback ports to probe, comma-separated (for example `6001, 9000`). |
 | `litellm_source` | Global | Use one shared LiteLLM proxy setting for all devices, or this device's own settings. |
 | `litellm_host` | shared value; empty = this device | Proxy host in Global mode. Form-only setting that updates the shared value. |
@@ -95,7 +99,7 @@ A device can join a cluster only when an eligible peer exists in both directions
 | --- | --- | --- |
 | `mode` | `sse` | Live telemetry stream. `poll` reads status snapshots instead. |
 | `interval` | `5` s (2–3600) | Poll cadence in `poll` mode. |
-| `stream_interval` | `1` s (0.5–60) | Stream cadence in `sse` mode. |
+| `stream_interval` | `2` s (1–60) | Stream cadence in `sse` mode. |
 | `timeout_connect` / `timeout_response` | `5` s / `10` s | Reserved connection/response settings. |
 | `log_level` | `info` | Reserved logging setting. |
 | `controls_disabled` | empty | Hide selected controls: `power`, `drop_caches`, `nvpmodel`, `jetson_clocks`, `fan`, `suspend`, `gpu_clock`. Currently used by cluster power actions. |
@@ -107,4 +111,4 @@ Saving Options reloads the entry. Transport, scan, pricing, update, cluster, and
 
 ## Defaults work out of the box
 
-Once host, port, and token are set, every option can remain untouched: live SSE telemetry at 1 s, all sections except `engines`, capability-gated controls, inference scanning every 60 s, metrics every 2 s, energy-panel pricing with cost tracking on, stable manual updates, and solo-device mode until you confirm a cluster peer.
+Once host, port, and token are set, every option can remain untouched: live SSE telemetry at 2 s, all sections except `engines`, capability-gated controls, inference scanning every 60 s, metrics every 5 s, energy-panel pricing with cost tracking on, stable manual updates, and solo-device mode until you confirm a cluster peer.

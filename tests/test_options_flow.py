@@ -57,6 +57,7 @@ from custom_components.jolt.const import (
     DEFAULT_MANIFEST_URL,
     DEFAULT_METRICS_INTERVAL,
     DEFAULT_MODE,
+    DEFAULT_STREAM_INTERVAL_SECONDS,
     DEFAULT_TELEMETRY_SECTIONS,
     DEFAULT_UPDATE_CHECK_INTERVAL_SECONDS,
     DOMAIN,
@@ -154,7 +155,7 @@ async def test_options_defaults_match_the_table_and_advanced_collapses(
     assert _defaults(sections["advanced"].schema) == {
         CONF_MODE: DEFAULT_MODE,
         CONF_INTERVAL: 5.0,
-        CONF_STREAM_INTERVAL: 1.0,
+        CONF_STREAM_INTERVAL: DEFAULT_STREAM_INTERVAL_SECONDS,
         CONF_TIMEOUT_CONNECT: 5.0,
         CONF_TIMEOUT_RESPONSE: 10.0,
         CONF_LOG_LEVEL: "info",
@@ -324,7 +325,7 @@ async def test_options_section_markers_seed_nested_defaults(
         "advanced": {
             CONF_MODE: DEFAULT_MODE,
             CONF_INTERVAL: 5.0,
-            CONF_STREAM_INTERVAL: 1.0,
+            CONF_STREAM_INTERVAL: DEFAULT_STREAM_INTERVAL_SECONDS,
             CONF_TIMEOUT_CONNECT: 5.0,
             CONF_TIMEOUT_RESPONSE: 10.0,
             CONF_LOG_LEVEL: "info",
@@ -367,7 +368,7 @@ def test_options_schema_clamps_per_table() -> None:
     services = sections["services"].schema
     telemetry = sections["telemetry"].schema
 
-    for bad in (61.0, 0.4):  # stream interval 0.5–60 s
+    for bad in (61.0, 0.9):  # stream interval 1–60 s
         with pytest.raises(vol.Invalid):
             advanced({CONF_STREAM_INTERVAL: bad})
     for bad in (1.0, 3601.0):  # poll floor 2 s, UI ceiling 3600 s
@@ -392,6 +393,7 @@ def test_options_schema_clamps_per_table() -> None:
 
     # In-range values pass through, numbers coerced to float.
     assert advanced({CONF_STREAM_INTERVAL: 2.5})[CONF_STREAM_INTERVAL] == 2.5
+    assert advanced({CONF_STREAM_INTERVAL: 1.0})[CONF_STREAM_INTERVAL] == 1.0
     assert (
         services({CONF_SERVICES_SCAN_INTERVAL: 90})[CONF_SERVICES_SCAN_INTERVAL] == 90.0
     )
@@ -555,7 +557,7 @@ async def test_options_roundtrip_persists_and_mode_switch_reloads(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
     """Save persists options; the house listener reloads; the new mode is
-    picked up by the coordinator (sse 1.0 s stream → poll 3.0 s)."""
+    picked up by the coordinator (sse 2.0 s stream → poll 3.0 s)."""
     mock_agent(aioclient_mock)
     aioclient_mock.get(STATUS_URL, json=valid_status_payload())
     entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA, unique_id=DEVICE_ID)
@@ -565,7 +567,7 @@ async def test_options_roundtrip_persists_and_mode_switch_reloads(
     assert entry.state is ConfigEntryState.LOADED
     runtime_before = entry.runtime_data
     # Default mode is sse: the stream interval drives the cadence.
-    assert runtime_before.coordinator.update_interval == timedelta(seconds=1.0)
+    assert runtime_before.coordinator.update_interval == timedelta(seconds=2.0)
 
     result = await _open_options(hass, entry)
     # The framework validates the submission against the form schema, so

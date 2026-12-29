@@ -471,3 +471,57 @@ async def test_services_payload_json_cache_invalidates_on_metrics_refresh() -> N
         assert b'"prompt_tokens":1234.0' in second
     finally:
         await prober.stop()
+
+
+async def test_services_metrics_projection_endpoint(
+    config: AgentConfig, token: str, auth_headers: dict[str, str]
+) -> None:
+    """``?metrics=1`` serves only kind/port/metrics on the hot feed."""
+    prober = ServicesProber(targets=())
+    prober._payload = {
+        "servers": [
+            {
+                "kind": "vllm",
+                "port": 6001,
+                "version": "1",
+                "models": [{"id": "m"}],
+                "api": "openai",
+                "metrics": {"prompt_tokens": 10.0},
+            },
+            {"kind": "ollama", "port": 11434, "models": []},
+        ],
+        "meta": {"interval": 60.0, "last_scan": "x"},
+    }
+    write_token_file(config.state_dir, token)
+    app = create_app(config, services=prober)
+    async with TestClient(TestServer(app)) as client:
+        status, body, _ = await _serve_cached(
+            client, "/api/v1/services?metrics=1", headers=auth_headers
+        )
+        assert status == 200
+        assert body == {
+            "servers": [
+                {
+                    "kind": "vllm",
+                    "port": 6001,
+                    "metrics": {"prompt_tokens": 10.0},
+                },
+                {"kind": "ollama", "port": 11434},
+            ]
+        }
+        assert "meta" not in body
+        # Full payload still carries metadata + models.
+        _, full, _ = await _serve_cached(client, "/api/v1/services", headers=auth_headers)
+        assert full["meta"]["last_scan"] == "x"
+        assert full["servers"][0]["models"] == [{"id": "m"}]
+
+
+async def test_services_metrics_projection_empty_by_default(
+    config: AgentConfig, token: str, auth_headers: dict[str, str]
+) -> None:
+    prober = ServicesProber(targets=())
+    write_token_file(config.state_dir, token)
+    app = create_app(config, services=prober)
+    async with TestClient(TestServer(app)) as client:
+        _, body, _ = await _serve_cached(client, "/api/v1/services?metrics=1", headers=auth_headers)
+    assert body == {"servers": []}

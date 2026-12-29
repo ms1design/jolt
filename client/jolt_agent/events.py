@@ -11,11 +11,12 @@
 Frame contract (mirrors the integration-side reader in ``transport_sse.py``):
 
 - on connect ``event: hello`` carrying ``{agent, device_id, rev, interval}``;
-- one ``event: status`` frame per tick with the FULL snapshot JSON — the
-  exact payload ``GET /api/v1/status`` serves (single assembly point in
-  ``app.py``, so the two transports cannot drift) — with a monotonic
-  ``id:``; gaps mean missed ticks, which the client tolerates by design
-  (the next full snapshot heals);
+- one ``event: status`` frame per tick with the snapshot JSON assembled by
+  the same ``app.py`` builder as ``GET /api/v1/status`` (``meta.uptime`` stays
+  in the payload for schema/older-client compatibility but is ignored by the
+  delta projection so idle ticks delta to nothing) — with a monotonic ``id:``;
+  gaps mean missed ticks, which the client tolerates by design (the next full
+  snapshot heals);
 - ``: ping`` comments whenever the tick cadence exceeds
  :data:`PING_INTERVAL_SECONDS` (on faster streams data frames carry
   liveness; wording per the keepalive contract);
@@ -300,6 +301,34 @@ def _diff_node(old: object, new: object) -> dict[str, Any] | None:
     return {"t": "v", "v": new}
 
 
+def _delta_view(payload: dict[str, Any]) -> dict[str, Any]:
+    """Payload projection used only for delta diffing.
+
+    The wire payload keeps ``meta.uptime`` (schema/older-client contract) and
+    the raw board uptime (``stats.uptime``/``uptime_s``), but those volatile
+    values change every tick. Diffing the projection lets idle delta frames
+    stay empty: meta uptime is omitted, and board uptime is bucketed to the
+    same 60 s quantum the HA uptime sensor publishes.
+    """
+    view = dict(payload)
+    meta = view.get("meta")
+    if isinstance(meta, dict):
+        view["meta"] = {key: value for key, value in meta.items() if key != "uptime"}
+    sections = view.get("sections")
+    if isinstance(sections, dict):
+        stats = sections.get("stats")
+        if isinstance(stats, dict):
+            stable_stats = dict(stats)
+            for key in ("uptime", "uptime_s"):
+                value = stable_stats.get(key)
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    stable_stats[key] = round(float(value) / 60.0) * 60.0
+            new_sections = dict(sections)
+            new_sections["stats"] = stable_stats
+            view["sections"] = new_sections
+    return view
+
+
 def _delta_envelope(
     previous: dict[str, Any] | None,
     payload: dict[str, Any],
@@ -311,7 +340,7 @@ def _delta_envelope(
     """Frame payload: full first frame, delta nodes afterwards (opt-in)."""
     if previous is None:
         return payload
-    node = _diff_node(previous, payload)
+    node = _diff_node(_delta_view(previous), _delta_view(payload))
     if node is None:
         node = {"t": "d", "s": {}, "r": []}
     envelope: dict[str, Any] = {"__delta__": node}

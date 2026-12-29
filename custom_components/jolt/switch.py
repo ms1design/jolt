@@ -326,7 +326,7 @@ def _schedule_boot_flag_refresh(
     entity.async_add_boot_flag_listener(_detach)
     if entity.is_on is not None:
         return
-    unsub = ctx.coordinator.async_add_listener(_on_coordinator_update)
+    unsub = ctx.coordinator.async_add_sample_listener(_on_coordinator_update)
     _schedule()
 
 

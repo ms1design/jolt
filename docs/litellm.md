@@ -60,7 +60,7 @@ Configure these in the device entry under **Options → Inference services**:
 
 | Option | What it does |
 | --- | --- |
-| Services scan | Must be on. Pricing refresh follows the scan cadence and discovers the proxy. |
+| Services scan | Must be on. Pricing/FX refresh runs for the first completed scan and whenever the scanned server footprint changes (not on unchanged scans or fast metrics ticks); changing the admin key/options reloads the entry and re-arms the fetch. |
 | Cost tracking | Enables money sensors. Off means cost, savings, and spend render unknown. |
 | LiteLLM source | `Global` shares one host/port/key across devices; `This device` uses this entry's values. |
 | LiteLLM host | Empty uses the device itself. Otherwise point at the proxy host. |

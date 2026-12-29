@@ -18,6 +18,9 @@ class PowerRailSensor(JetsonSensor):
     """One INA3221 power rail in W (power row)."""
 
     _section_name = "power"
+    _attr_entity_registry_enabled_default = False
+    _state_quantum = 0.01
+    _state_deadband = 0.05
     _attr_device_class = SensorDeviceClass.POWER
     _attr_native_unit_of_measurement = "W"
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -81,6 +84,8 @@ class PowerTotalSensor(JetsonSensor):
     """Total power draw in W (power_total row)."""
 
     history_len = 120  # sparkline ring
+    _state_quantum = 0.01
+    _state_deadband = 0.05
 
     _section_name = "power"
     _attr_device_class = SensorDeviceClass.POWER

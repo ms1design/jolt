@@ -78,7 +78,7 @@ def test_parser_include_processes_opt_in(tmp_path: Path) -> None:
 def test_parser_defaults() -> None:
     args = cli.build_parser().parse_args(["serve"])
     assert args.port == 8720
-    assert args.interval == 1.0
+    assert args.interval == 2.0
     assert args.dev is False
     assert args.state_dir is None
     # A bare invocation (systemd ExecStart) carries serve defaults.

@@ -129,7 +129,7 @@ def _payload(device_id: str) -> dict[str, Any]:
         "agent": "0.1.0",
         "device_id": device_id,
         "uptime": 1.0,
-        "interval": 1.0,
+        "interval": 2.0,
         "capabilities": IDENTITY_PAYLOAD["capabilities"],
     }
     payload["sections"]["stats"]["3d_scaling"] = 62.0

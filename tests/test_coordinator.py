@@ -4,6 +4,7 @@ availability semantics, 401→reauth, and session lifecycle."""
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -90,7 +91,7 @@ async def test_setup_produces_typed_snapshot(
     assert snapshot.agent == "0.1.0"
     assert snapshot.device_id == DEVICE_ID
     assert snapshot.uptime == 3600.5
-    assert snapshot.interval == 1.0
+    assert snapshot.interval == 2.0
     assert snapshot.capabilities["providers"] == ["jtop"]
     assert snapshot.sections["cpu"] == {"total": {"user": 12.5}}
     assert snapshot.sections["gpu"] is None  # partial sections preserved
@@ -220,6 +221,48 @@ async def test_agent_process_uptime_only_change_does_not_fan_out(
         assert coordinator.data is not None
         assert coordinator.data.uptime == base.uptime + 60.0
         assert len(notifications) == before  # no fan-out for uptime-only drift
+    finally:
+        unsub()
+
+
+async def test_ticking_board_uptime_buckets_to_sensor_quantum(
+    hass: HomeAssistant,
+) -> None:
+    """``stats.uptime`` ticks raw every frame but publishes on a 60 s bucket.
+
+    Same-bucket drift must compare equal (suppressing fan-out); crossing the
+    bucket fans out so the uptime sensor updates on its quantized cadence.
+    """
+    base = _snapshot()
+    base = AgentSnapshot(
+        agent=base.agent,
+        device_id=base.device_id,
+        uptime=base.uptime,
+        interval=base.interval,
+        capabilities=base.capabilities,
+        sections={"stats": {"uptime": 5040.0}},
+        errors={},
+    )
+    entry = _make_entry(hass)
+    transport = StubTransport(base)
+    coordinator = JetsonCoordinator(hass, entry, transport, interval=2.0)
+    notifications: list[bool] = []
+    unsub = coordinator.async_add_listener(lambda: notifications.append(True))
+    try:
+        await coordinator.async_refresh()
+        before = len(notifications)
+        transport.snapshot = replace(
+            base,
+            sections={"stats": {"uptime": 5050.0}},  # same 5040 bucket
+        )
+        await coordinator.async_refresh()
+        assert len(notifications) == before
+        transport.snapshot = replace(
+            base,
+            sections={"stats": {"uptime": 5101.0}},  # next bucket
+        )
+        await coordinator.async_refresh()
+        assert len(notifications) == before + 1
     finally:
         unsub()
 
@@ -495,3 +538,53 @@ async def test_sse_timer_refresh_does_not_extend_availability_window(
     # 3×interval + 1 s after the FRAME (not the timer refresh): unavailable.
     freezer.tick(2.1)
     assert not coordinator.available
+
+
+async def test_equal_sse_push_skips_entity_fanout_but_fires_samples(
+    hass: HomeAssistant,
+) -> None:
+    """Identical pushed frame still stamps success/acceptance/sample tick."""
+    entry = _make_entry(hass)
+    transport = StubTransport(_snapshot())
+    coordinator = JetsonCoordinator(hass, entry, transport, interval=2.0)
+    notifications: list[bool] = []
+    samples: list[int] = []
+    economics: list[bool] = []
+    coordinator.async_add_listener(lambda: notifications.append(True))
+    coordinator.async_add_sample_listener(
+        lambda: samples.append(coordinator.accepted_seq)
+    )
+    coordinator.async_add_economics_listener(lambda: economics.append(True))
+    await coordinator.async_refresh()
+    assert notifications and samples == [1]
+
+    snapshot = coordinator.data
+    assert snapshot is not None
+    notifications.clear()
+    samples.clear()
+    coordinator.async_set_updated_data(replace(snapshot))
+    assert notifications == []  # equal push -> no full entity fan-out
+    assert samples == [2]  # sample observer still sees the accepted tick
+    assert coordinator.accepted_seq == 2
+    assert coordinator.last_update_success_time is not None
+
+    coordinator.async_notify_economics_listeners()
+    assert economics == [True]
+    assert notifications == []  # economics channel stays separate
+
+
+async def test_economics_channel_is_independent_of_entity_fanout(
+    hass: HomeAssistant,
+) -> None:
+    entry = _make_entry(hass)
+    transport = StubTransport(_snapshot())
+    coordinator = JetsonCoordinator(hass, entry, transport, interval=2.0)
+    normal: list[bool] = []
+    economics: list[bool] = []
+    coordinator.async_add_listener(lambda: normal.append(True))
+    coordinator.async_add_economics_listener(lambda: economics.append(True))
+    await coordinator.async_refresh()
+    normal.clear()
+    coordinator.async_notify_economics_listeners()
+    assert economics == [True]
+    assert normal == []

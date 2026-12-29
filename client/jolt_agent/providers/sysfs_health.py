@@ -29,9 +29,10 @@ SYSFS = "/sys"
 OC_HWMON_NAME = "soctherm_oc"
 
 # Short TTL cache of the last collect() payload (hwmon topology + values +
-# NVML codec block). The provider calls with max_age = 0.9 x its sampling
-# interval so one tick costs one sysfs/NVML pass, while direct callers get a
-# small default. The SYSFS root is part of the cache key so a monkeypatched
+# NVML codec block). The provider calls with
+# max_age = min(config_interval, 1.0) x 0.9 so one tick costs one sysfs/NVML
+# pass and a faster stream request never receives stale health data; direct
+# callers get a small default. The SYSFS root is part of the cache key so a monkeypatched
 # test tree never aliases production. clear_cache() is the explicit seam.
 _DEFAULT_CACHE_TTL = 0.75
 _CACHE: tuple[str, float, dict[str, Any] | None] | None = None

@@ -82,7 +82,7 @@
       "additionalProperties": true
     },
     "statusPayload": {
-      "description": "GET /api/v1/status: meta + per-section snapshot + errors map. The section set is the union of what providers emit today (providers.base.SECTIONS plus jtop extras riding inside sections); unknown sections stay null without an error entry. additionalProperties is deliberate on both 'sections' and 'stats'-style payloads: forward compatibility for new sections and jtop passthrough keys.",
+      "description": "GET /api/v1/status and SSE status frames: meta + per-section snapshot + errors map (SSE keyframes and delta-merged payloads carry meta.uptime like HTTP). The section set is the union of what providers emit today (providers.base.SECTIONS plus jtop extras riding inside sections); unknown sections stay null without an error entry. additionalProperties is deliberate on both 'sections' and 'stats'-style payloads: forward compatibility for new sections and jtop passthrough keys.",
       "type": "object",
       "required": ["meta", "sections", "errors"],
       "properties": {

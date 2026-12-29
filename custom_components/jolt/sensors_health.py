@@ -27,6 +27,8 @@ class TemperatureZoneSensor(JetsonSensor):
     """One thermal zone in °C (temperature row)."""
 
     history_len = 120  # sparkline ring
+    _state_quantum = 0.1
+    _state_deadband = 0.5
 
     _section_name = "temperature"
     _attr_device_class = SensorDeviceClass.TEMPERATURE
@@ -88,6 +90,8 @@ class FanSpeedSensor(JetsonSensor):
     """Fan speed in RPM with PWM percent attribute."""
 
     _section_name = "fan"
+    _state_quantum = 10.0
+    _state_deadband = 20.0
     _attr_icon = "mdi:fan"
     _attr_native_unit_of_measurement = _UNIT_RPM
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -129,7 +133,13 @@ class FanSpeedSensor(JetsonSensor):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         record = self._current_record()
-        return {"pwm_percent": record.pwm_percent if record is not None else None}
+        pwm = self._stabilize_attribute(
+            "pwm_percent",
+            record.pwm_percent if record is not None else None,
+            quantum=0.1,
+            deadband=1.0,
+        )
+        return {"pwm_percent": None if pwm is None else round(pwm, 1)}
 
 
 class OcEventCounterSensor(JetsonSensor):
@@ -194,6 +204,9 @@ class CodecUtilizationSensor(JetsonSensor):
     """
 
     history_len = 120  # sparkline ring
+    _state_quantum = 0.1
+    _state_deadband = 0.5
+    _attr_entity_registry_enabled_default = False
 
     _section_name = "health"
     _attr_native_unit_of_measurement = PERCENTAGE

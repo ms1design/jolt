@@ -798,7 +798,9 @@ class ClusterGroupCoordinator:
 
     @callback
     def set_snapshot(self, snapshot: ClusterSnapshot | None) -> None:
-        """Publish a new aggregate and wake the listeners."""
+        """Publish a new aggregate and wake the listeners only when changed."""
+        if snapshot == self.data:
+            return
         self.data = snapshot
         self.async_update_listeners()
 
@@ -1240,6 +1242,9 @@ class ClusterEntity(Entity):
 
     _attr_has_entity_name = True
     _attr_should_poll = False
+    # Dynamic per-member/min/max blobs feed the cluster card live and are
+    # excluded from the recorder's stored attribute blob.
+    _unrecorded_attributes = frozenset({"per_member", "min", "max"})
 
     def __init__(self, group: ClusterGroup, suffix: str) -> None:
         """Bind to a group; the unique id derives from uuid + suffix."""

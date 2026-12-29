@@ -361,6 +361,7 @@ describe("state matrix (chip default)", () => {
         "sensor.jetson_orin_nx_16gb_power_vdd_gpu",
         "sensor.jetson_orin_nx_16gb_power_vin_sys_5v0",
         "sensor.jetson_orin_nx_16gb_gpu_frequency",
+        "sensor.jetson_orin_nx_16gb_cpu_frequency",
         "sensor.jetson_orin_nx_16gb_cpu_governor",
         "switch.jetson_orin_nx_16gb_jetson_clocks_switch",
         "sensor.jetson_orin_nx_16gb_uptime",
@@ -385,6 +386,34 @@ describe("state matrix (chip default)", () => {
     expect(shadow(el).querySelector(".status")).not.toBeNull();
     expect(shadow(el).querySelector(".menu-btn")).not.toBeNull();
     expect(snapshotHtml(el)).toMatchSnapshot();
+  });
+
+
+  it("detail entities absent/disabled: total power + CPU freq remain, engines/rails collapse", async () => {
+    const hass = makeHass({
+      omit: [
+        "sensor.jetson_orin_nx_16gb_cpu_core_0_utilization",
+        "sensor.jetson_orin_nx_16gb_cpu_core_1_utilization",
+        "sensor.jetson_orin_nx_16gb_power_vdd_cpu_soc_mss",
+        "sensor.jetson_orin_nx_16gb_power_vdd_gpu",
+        "sensor.jetson_orin_nx_16gb_power_vin_sys_5v0",
+        "sensor.jetson_orin_nx_16gb_engine_vic_load",
+        "sensor.jetson_orin_nx_16gb_codec_encoder_utilization",
+      ],
+    });
+    const el = await render({}, hass);
+    // Total power stays visible even when every detail rail is disabled.
+    const power = panel(el, "power");
+    expect(power).not.toBeNull();
+    expect(power!.textContent).toContain("Power total");
+    expect(power!.textContent).not.toContain("VDD");
+    // Engines panel disappears cleanly when no engine/codec detail entity is on.
+    expect(panel(el, "engines")).toBeNull();
+    // CPU frequency remains on the clocks panel (single aggregate entity).
+    const clocks = panel(el, "clocks");
+    expect(clocks).not.toBeNull();
+    expect(clocks!.textContent).toContain("CPU freq");
+    expect(clocks!.textContent).toContain("2601 MHz");
   });
 
   it("missing device: placeholder, never an error", async () => {
@@ -520,7 +549,7 @@ describe("variants", () => {
 
     const clocks = panel(el, "clocks")!;
     expect(clocks.textContent).toContain("CPU freq");
-    expect(clocks.textContent).toContain("2601 MHz"); // governor kHz → MHz
+    expect(clocks.textContent).toContain("2601 MHz");
     expect(clocks.textContent).toContain("GPU freq");
     expect(clocks.textContent).toContain("1575 MHz");
     expect(clocks.textContent).toContain("jetson clocks"); // derived switch label
@@ -2735,7 +2764,7 @@ describe("r21: GPU clock limit (clocks panel)", () => {
       makeHass({
         gpuClock: true,
         omit: [
-          "sensor.jetson_orin_nx_16gb_cpu_governor",
+          "sensor.jetson_orin_nx_16gb_cpu_frequency",
           "sensor.jetson_orin_nx_16gb_gpu_frequency",
           "switch.jetson_orin_nx_16gb_jetson_clocks_switch",
         ],
@@ -2902,7 +2931,7 @@ describe("entity more-info click-through", () => {
     await el.updateComplete;
 
     const targets: Array<string> = [
-      sensorId("cpu_governor"),
+      sensorId("cpu_frequency"),
       sensorId("gpu_frequency"),
       `switch.${DP}jetson_clocks_switch`,
       `select.${DP}gpu_clock`,
@@ -3238,7 +3267,7 @@ describe("entity more-info click-through", () => {
     const el = await render({}, hass);
     const events = captureMoreInfo();
     const expectations: Array<[string, string]> = [
-      ["clocks", sensorId("cpu_governor")],
+      ["clocks", sensorId("cpu_frequency")],
       ["power", `select.${DP}power_mode`],
       ["fan", `fan.${DP}fan`],
       ["network", sensorId("board_hostname")],
@@ -3264,10 +3293,35 @@ describe("entity more-info click-through", () => {
     }
   });
 
+  it("legacy governor frequencies fallback labels the governor entity consistently", async () => {
+    const hass = makeHass({ omit: [sensorId("cpu_frequency")] });
+    hass.states[sensorId("cpu_governor")]!.attributes["frequencies"] = {
+      "0": 1200000,
+      "1": 408000,
+    };
+    const el = await render({}, hass);
+    const events = captureMoreInfo();
+    const clocks = panel(el, "clocks")!;
+    expect(clocks.textContent).toContain("1200 MHz");
+    const button = clocks.querySelector<HTMLButtonElement>(
+      "summary button.panel-summary-activate",
+    )!;
+    expect(button.getAttribute("data-entity-id")).toBe(sensorId("cpu_governor"));
+    expect(button.getAttribute("title")).toContain("legacy governor attribute");
+    expect(button.getAttribute("aria-label")).toContain("legacy CPU governor");
+    button.click();
+    expectEvent(events, sensorId("cpu_governor"));
+    const cpuRow = [
+      ...clocks.querySelectorAll<HTMLButtonElement>("button.row"),
+    ].find((row) => row.textContent?.includes("CPU freq"))!;
+    expect(cpuRow.getAttribute("data-entity-id")).toBe(sensorId("cpu_governor"));
+    expect(cpuRow.getAttribute("aria-label")).toContain("legacy governor attribute");
+  });
+
   it("clocks summary follows the displayed GPU fallback entity", async () => {
     const el = await render(
       {},
-      makeHass({ omit: [sensorId("cpu_governor")] }),
+      makeHass({ omit: [sensorId("cpu_frequency")] }),
     );
     const events = captureMoreInfo();
     const clocks = panel(el, "clocks")!;
@@ -3395,15 +3449,13 @@ describe("entity more-info click-through", () => {
     const cpuRow = [
       ...clocks.querySelectorAll<HTMLButtonElement>(".panel-body button.row"),
     ].find((row) => row.querySelector(".rlabel")?.textContent?.startsWith("CPU freq"))!;
-    expect(cpuRow.querySelector(".rlabel")?.textContent).toBe(
-      "CPU freq (governor)",
-    );
-    expect(cpuRow.getAttribute("title")).toContain("CPU governor entity");
+    expect(cpuRow.querySelector(".rlabel")?.textContent).toBe("CPU freq");
+    expect(cpuRow.getAttribute("title")).toContain("CPU frequency entity");
     expect(cpuRow.getAttribute("aria-label")).toContain(
-      "CPU governor sensor — opens the CPU governor entity",
+      "CPU frequency sensor — opens the CPU frequency entity",
     );
     expect(cpuRow.getAttribute("data-entity-id")).toBe(
-      sensorId("cpu_governor"),
+      sensorId("cpu_frequency"),
     );
 
     const costs = panel(el, "costs")!;

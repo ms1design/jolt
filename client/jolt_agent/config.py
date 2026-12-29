@@ -15,10 +15,11 @@ from pathlib import Path
 
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 8720
-DEFAULT_INTERVAL = 1.0
+DEFAULT_INTERVAL = 2.0
 
-# jtop ``interval_user`` bounds: the SSE/poll interval band.
-MIN_INTERVAL = 0.5
+# Agent interval band. The 1 s floor is the integration policy floor
+# (HA options 2 s default / 1 s min); jtop itself can go down to 0.5 s.
+MIN_INTERVAL = 1.0
 MAX_INTERVAL = 60.0
 
 

@@ -1,7 +1,7 @@
 /**
  * Display-side exponential smoothing.
  *
- * The 1 s telemetry stream carries honest jtop noise; the CPU % readout
+ * The 2 s telemetry stream (1 s floor opt-in) carries honest jtop noise; the CPU % readout
  * visibly sawtooths. This module smooths the RENDERED value only — entity
  * states, attributes, history and the recorder stay raw.
  *

@@ -74,7 +74,7 @@ def _mock_host(
         f"{base}{IDENTITY_ENDPOINT}", json={"device_id": device_id, "rev": 0}
     )
     aioclient_mock.get(f"{base}{STATUS_ENDPOINT}", json=valid_status_payload())
-    aioclient_mock.get(f"{base}{EVENTS_ENDPOINT}", params={"interval": "1.0"}, data=b"")
+    aioclient_mock.get(f"{base}{EVENTS_ENDPOINT}", params={"interval": "2.0"}, data=b"")
     aioclient_mock.get(f"{base}{SERVICES_ENDPOINT}", json={"servers": [], "meta": {}})
     aioclient_mock.post(
         f"{base}{SERVICES_OPTIONS_ENDPOINT}", json={"servers": [], "meta": {}}

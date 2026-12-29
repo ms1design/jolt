@@ -36,6 +36,7 @@ from pytest_homeassistant.test_util.aiohttp import (
 from custom_components.jolt import get_runtime_data
 from tests.helpers import DEVICE_ID
 from tests.test_entities import (
+    _enable_detail_sensors,
     _registry_entries,
     _setup_entry,
     full_jtop_status_payload,
@@ -113,6 +114,13 @@ async def test_engine_none_load_renders_unavailable(
     entry = await _setup_entry(
         hass, aioclient_mock, status_payload=full_jtop_status_payload()
     )
+    await _enable_detail_sensors(
+        hass,
+        entry,
+        "engine_ape_load",
+        "engine_nvdec_load",
+        "engine_vic_load",
+    )
 
     for suffix in ("engine_ape_load", "engine_nvdec_load", "engine_vic_load"):
         reg = _registry_entries(hass, entry)[f"{DEVICE_ID}-{suffix}"]
@@ -165,5 +173,5 @@ async def test_spark_uma_sections_never_invent_readings(
     gpu = _state(hass, entry, "gpu_utilization")
     assert gpu is not None and gpu.state == "33.0"
     memory = _state(hass, entry, "memory_used")
-    assert memory is not None and memory.state == "48.828125"
+    assert memory is not None and memory.state == "48.83"
     assert entry.state is ConfigEntryState.LOADED

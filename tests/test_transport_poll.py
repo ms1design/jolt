@@ -76,7 +76,7 @@ async def test_happy_path_typed_snapshot() -> None:
     assert snapshot.agent == "0.1.0"
     assert snapshot.device_id == DEVICE_ID
     assert snapshot.uptime == 3600.5
-    assert snapshot.interval == 1.0
+    assert snapshot.interval == 2.0
     assert snapshot.capabilities["providers"] == ["jtop"]
     # Per-section null + errors preserved verbatim.
     assert snapshot.sections["cpu"] == {"total": {"user": 12.5}}

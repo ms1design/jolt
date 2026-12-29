@@ -93,12 +93,73 @@ class ServerRecord:
         return (self.kind, self.port)
 
 
-@dataclass(frozen=True, slots=True)
+def _stable_meta(meta: Mapping[str, Any]) -> dict[str, Any]:
+    """Meta view ignoring the always-changing scan timestamp."""
+    return {key: value for key, value in meta.items() if key != "last_scan"}
+
+
+def _stable_metrics(metrics: Mapping[str, Any] | None) -> Any:
+    """Metrics view for snapshot equality, ignoring volatile scrape stamps.
+
+    ``sampled_at`` changes on every metrics scrape even when the counters
+    are unchanged; stripping it (including the nested ``live`` stamp) keeps
+    an idle or litellm-only snapshot equal across scans so the slow
+    coordinator does not re-price or re-reconcile registry rows needlessly.
+    """
+    if metrics is None:
+        return None
+
+    def _strip(value: Any) -> Any:
+        if isinstance(value, Mapping):
+            return tuple(
+                (key, _strip(item))
+                for key, item in value.items()
+                if key != "sampled_at"
+            )
+        if isinstance(value, list | tuple):
+            return tuple(_strip(item) for item in value)
+        return value
+
+    return _strip(metrics)
+
+
+def _stable_server(server: ServerRecord) -> Any:
+    """Equality key of one server row with volatile metrics stamps stripped."""
+    return (
+        server.kind,
+        server.port,
+        server.version,
+        server.auth_required,
+        server.models,
+        server.api,
+        _stable_metrics(server.metrics),
+    )
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class ServicesSnapshot:
-    """Typed view of ``GET /api/v1/services``."""
+    """Typed view of ``GET /api/v1/services``.
+
+    Equality ignores the volatile ``meta.last_scan`` timestamp (and tracks
+    the placeholder/completed distinction through ``scan_completed``) so an
+    unchanged scan never fans out listeners or re-prices the proxy.
+    """
 
     servers: tuple[ServerRecord, ...]
     meta: Mapping[str, Any]
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, ServicesSnapshot):
+            return NotImplemented
+        return (
+            self.scan_completed == other.scan_completed
+            and tuple(_stable_server(server) for server in self.servers)
+            == tuple(_stable_server(server) for server in other.servers)
+            and _stable_meta(self.meta) == _stable_meta(other.meta)
+        )
+
+    # Unhashable: servers/meta carry mapping values.
+    __hash__ = None  # type: ignore[assignment]
 
     @property
     def scan_completed(self) -> bool:
@@ -224,7 +285,7 @@ def resolve_services_interval(options: Mapping[str, Any]) -> float:
 
 
 def resolve_metrics_interval(options: Mapping[str, Any]) -> float:
-    """Resolve the metrics scrape cadence: default 2 s, clamped
+    """Resolve the metrics scrape cadence: default 5 s, clamped
     to 1–60 s — the SAME band the agent clamps its dedicated metrics loop
     into, so both sides always agree on the scrape period.
 
@@ -345,14 +406,45 @@ class ServicesCoordinator(TimestampDataUpdateCoordinator[ServicesSnapshot]):
             name=f"{DOMAIN} services",
             update_interval=timedelta(seconds=interval),
             update_method=self._async_update,
+            # Normalized ServicesSnapshot equality suppresses unchanged fan-out.
+            always_update=False,
         )
         self._availability_after = AVAILABILITY_MULTIPLIER * interval
         self._available = False
         self._snapshot_callback: Callable[[], None] | None = None
+        self._metrics_listeners: list[Callable[[], None]] = []
 
     def set_snapshot_callback(self, callback: Callable[[], None] | None) -> None:
         """Register the slow-cadence new-snapshot hook (pricing/options)."""
         self._snapshot_callback = callback
+
+    @callback
+    def async_add_metrics_listener(
+        self, listener: Callable[[], None]
+    ) -> Callable[[], None]:
+        """Register a fast metrics-feed listener (tps/economics entities).
+
+        Slow-snapshot listeners (``async_add_listener``) drive registry
+        reconciliation + metadata entities; metrics ticks only notify this
+        dedicated channel.
+        """
+        self._metrics_listeners.append(listener)
+
+        @callback
+        def _remove() -> None:
+            if listener in self._metrics_listeners:
+                self._metrics_listeners.remove(listener)
+
+        return _remove
+
+    @callback
+    def async_notify_metrics_listeners(self) -> None:
+        """Notify fast metrics listeners without full registry reconciliation."""
+        for listener in list(self._metrics_listeners):
+            try:
+                listener()
+            except Exception:  # noqa: BLE001 — one bad listener never kills feed
+                _LOGGER.exception("metrics listener failed")
 
     @callback
     def _notify_new_snapshot(self) -> None:
@@ -403,6 +495,9 @@ class ServicesCoordinator(TimestampDataUpdateCoordinator[ServicesSnapshot]):
         super()._async_refresh_finished()
         self._async_note_availability(notify=True)
         if self.last_update_success:
+            # Every successful scan reaches the hook; _services_tick gates
+            # the pricing refresh on normalized snapshot equality while
+            # still allowing options-push retries on a fresh scan.
             self._notify_new_snapshot()
 
     @callback
@@ -424,8 +519,25 @@ class ServicesCoordinator(TimestampDataUpdateCoordinator[ServicesSnapshot]):
 
     @callback
     def async_set_updated_data(self, data: ServicesSnapshot) -> None:
-        """Push path mirror: stamp success before notifying listeners."""
+        """Push path mirror: stamp success, gate fan-out, fire the hook once.
+
+        HA's base ``async_set_updated_data`` always notifies listeners even
+        when a normalized-equal snapshot arrives; mirror the telemetry
+        coordinator's equality suppression so a push does not bypass
+        ``always_update=False``. The snapshot hook still fires once on every
+        accepted push so options-push retries can land on an unchanged scan.
+        """
+        was_available = self.available
         self.last_update_success_time = utcnow()
-        super().async_set_updated_data(data)
+        changed = data != self.data or not self.last_update_success or not was_available
+        if changed:
+            super().async_set_updated_data(data)
+        else:
+            self._async_unsub_refresh()
+            self._debounced_refresh.async_cancel()
+            self.data = data
+            self.last_update_success = True
+            if self._listeners:
+                self._schedule_refresh()
         self._async_note_availability(notify=False)
         self._notify_new_snapshot()

@@ -366,7 +366,12 @@ async def test_fresh_sse_setup_defers_migrations_and_entities_to_first_frame(
         for reg in er.async_entries_for_config_entry(registry, entry.entry_id)
     }
     assert after[f"{DEVICE_ID}-cpu_utilization"].disabled_by is None
-    assert after[f"{DEVICE_ID}-cpu_core_1_utilization"].disabled_by is None
+    # Detail rows are opt-in since entry v2: the pre-seeded integration-
+    # disabled core row stays disabled after the first frame.
+    assert (
+        after[f"{DEVICE_ID}-cpu_core_1_utilization"].disabled_by
+        is er.RegistryEntryDisabler.INTEGRATION
+    )
     assert after[f"{DEVICE_ID}-fan_pwmfan"].entity_id is not None
     assert after[f"{DEVICE_ID}-fan_pwmfan1"].entity_id is not None
     assert after[f"{DEVICE_ID}-gpu_scaling_3d"].entity_id is not None

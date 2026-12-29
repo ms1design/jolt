@@ -100,16 +100,8 @@ async def test_metrics_ticks_do_not_trigger_or_cancel_pricing(
     services = get_runtime_data(entry).services
     assert services is not None
 
-    # The setup-time first snapshot is the baseline: metrics ticks against it
-    # must not touch pricing.
-    assert calls == []
-    for _ in range(3):
-        await _feed(hass, entry)
-    assert calls == []
-
-    # A fresh services snapshot starts exactly one pricing fetch.
-    holder["payload"] = services_payload(vllm_record(1150.0, 470.0), litellm_record())
-    await services.async_refresh()
+    # The first completed snapshot schedules pricing/FX immediately — an
+    # unchanged litellm-only deployment must not stay unpriced forever.
     await asyncio.wait_for(started.wait(), 1.0)
     assert len(calls) == 1
 
@@ -125,11 +117,68 @@ async def test_metrics_ticks_do_not_trigger_or_cancel_pricing(
     await asyncio.wait_for(completed.wait(), 1.0)
     await _wait_until(lambda: len(calls) == 1)
 
-    # The next new snapshot triggers another pricing fetch.
-    holder["payload"] = services_payload(vllm_record(1200.0, 480.0), litellm_record())
+    # A fresh services snapshot triggers another pricing fetch.
+    holder["payload"] = services_payload(vllm_record(1150.0, 470.0), litellm_record())
     await services.async_refresh()
     await _wait_until(lambda: len(calls) == 2)
+
+    holder["payload"] = services_payload(vllm_record(1200.0, 480.0), litellm_record())
+    await services.async_refresh()
+    await _wait_until(lambda: len(calls) == 3)
     assert not cancelled
+
+
+async def test_litellm_only_static_scan_prices_once_and_options_reload_rearms(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A litellm-only scan (no changing metrics) still prices on setup.
+
+    An unchanged normalized services snapshot must not re-price on every
+    scan; a credential/option reload constructs a new setup and re-arms the
+    initial pricing fetch.
+    """
+    calls: list[str] = []
+
+    async def _price(method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        calls.append(str(url))
+        return AiohttpClientMockResponse(
+            method="get",
+            url=url,
+            status=200,
+            json=model_info_payload(f"http://{HOST}:8000/v1"),
+        )
+
+    aioclient_mock.get(PRICE_URL, side_effect=_price)
+    holder: dict[str, Any] = {"payload": services_payload(litellm_record())}
+    entry = await _setup(
+        hass,
+        aioclient_mock,
+        holder,
+        options={CONF_LITELLM_ADMIN_KEY: ADMIN_KEY, CONF_FX_RATE: 1.0},
+    )
+    services = get_runtime_data(entry).services
+    assert services is not None
+    await _wait_until(lambda: len(calls) == 1)
+
+    # Same litellm-only servers, new last_scan timestamp: normalized equal.
+    changed_meta = services_payload(litellm_record())
+    changed_meta["meta"]["last_scan"] = "2026-12-29T01:00:00+00:00"
+    holder["payload"] = changed_meta
+    await services.async_refresh()
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+
+    # Options reload (new admin key) re-arms the initial pricing fetch.
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            CONF_LITELLM_ADMIN_KEY: ADMIN_KEY + "-rotated",
+            CONF_FX_RATE: 1.0,
+        },
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await _wait_until(lambda: len(calls) == 2)
 
 
 async def test_services_outage_flips_llm_entities_unavailable_once(

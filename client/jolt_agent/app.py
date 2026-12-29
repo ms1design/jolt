@@ -280,12 +280,15 @@ def _diagnostics(app: web.Application) -> dict[str, Any]:
     return {"mdns": mdns_health(), "token_mode": token_mode}
 
 
-async def build_status_payload(app: web.Application, sections: Sequence[str]) -> dict[str, Any]:
+async def build_status_payload(
+    app: web.Application,
+    sections: Sequence[str],
+) -> dict[str, Any]:
     """Assemble one full status payload — the single source of truth.
 
     Served verbatim by ``GET /api/v1/status`` and by every SSE ``status``
-    frame(one extraction path, payloads identical — the two
-    transports must never drift).
+    frame (one extraction path; ``meta.uptime`` stays in both so the shared
+    schema and older clients accept SSE frames).
     """
     registry = app[KEY_REGISTRY]
     identity = await _safe_identity(app)
@@ -298,14 +301,15 @@ async def build_status_payload(app: web.Application, sections: Sequence[str]) ->
     stats = data.get("stats")
     if isinstance(stats, dict):
         data["stats"] = {**stats, "gpu_clock_mhz": await app[KEY_CONTROL].gpu_clock_mhz()}
+    meta: dict[str, Any] = {
+        "agent": __version__,
+        "device_id": identity["device_id"],
+        "interval": config.interval,
+        "capabilities": registry.capabilities,
+    }
+    meta["uptime"] = round(time.monotonic() - app[KEY_STARTED], 3)
     return {
-        "meta": {
-            "agent": __version__,
-            "device_id": identity["device_id"],
-            "uptime": round(time.monotonic() - app[KEY_STARTED], 3),
-            "interval": config.interval,
-            "capabilities": registry.capabilities,
-        },
+        "meta": meta,
         "sections": data,
         "errors": errors,
         "diagnostics": _diagnostics(app),

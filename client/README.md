@@ -32,7 +32,7 @@ decode/prefill rates and `/metrics` running gauges into an optional
 an auth-gated `/health` retries once with the configured key while the open
 `/metrics` scrape stays anonymous; cumulative counters are never altered);
 vLLM running/waiting gauges ride as live observability.
-The dedicated scrape cadence defaults to 2 s (band 1–60 s).
+The dedicated scrape cadence defaults to 5 s (band 1–60 s; lower to 1 s for faster live rates).
 Custom probes keep their user-chosen kind; the agent classifies their
 `/metrics` body by counter-family prefix so they participate in token
 accounting when they expose one.

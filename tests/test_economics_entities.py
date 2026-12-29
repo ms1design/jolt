@@ -578,13 +578,13 @@ async def test_cumulative_totals_survive_restart(
         snapshot["model_saved"][MODEL], rel=0.05
     )
     assert _float(_state(hass, entry, "energy")) == pytest.approx(
-        snapshot["energy_kwh"], rel=0.05
+        round(snapshot["energy_kwh"], 4), abs=0.0001
     )
     assert _float(_state(hass, entry, "token_spend_total")) == pytest.approx(
-        snapshot["spend_total"], rel=0.01
+        round(snapshot["spend_total"], 4), abs=0.0001
     )
     assert _float(_state(hass, entry, "token_savings_total")) == pytest.approx(
-        snapshot["savings_total"], rel=0.01
+        round(snapshot["savings_total"], 4), abs=0.0001
     )
 
 
@@ -638,10 +638,10 @@ async def test_cumulative_totals_survive_toggle_off_restart(
     assert on_payload["spend_total"] == pytest.approx(snapshot["spend_total"])
     assert on_payload["savings_total"] == pytest.approx(snapshot["savings_total"])
     assert _float(_state(hass, entry, "token_spend_total")) == pytest.approx(
-        snapshot["spend_total"], rel=0.01
+        round(snapshot["spend_total"], 4), abs=0.0001
     )
     assert _float(_state(hass, entry, "token_savings_total")) == pytest.approx(
-        snapshot["savings_total"], rel=0.01
+        round(snapshot["savings_total"], 4), abs=0.0001
     )
 
 
@@ -744,8 +744,14 @@ async def test_litellm_pricing_drives_cloud_and_savings(
     assert savings is not None
     assert local_state is not None
     assert local_state.attributes["window_tokens"] == pytest.approx(220.0)
-    assert local_state.attributes["local_window"] == pytest.approx(local_cost)
-    assert local_state.attributes["local_lifetime"] == pytest.approx(local_cost)
+    # Published state is quantized to its display precision; audit attrs keep
+    # the raw marginal.
+    assert local_state.attributes["local_window"] == pytest.approx(
+        local_cost, abs=0.001
+    )
+    assert local_state.attributes["local_lifetime"] == pytest.approx(
+        local_cost, abs=0.001
+    )
     # The parity identity: cloud (all classes) − local (all classes).
     assert savings == pytest.approx(blend - local_cost, rel=0.05)
     # The per-server sensor carries the model's blended price + the
@@ -1378,7 +1384,7 @@ async def test_round11_options_push_defaults(
     assert body == {
         "services": {
             "interval": 60.0,  # the default scan interval
-            "metrics_interval": 2.0,  # the default cadence
+            "metrics_interval": 5.0,  # the default cadence
             "litellm_key": "",
             "litellm_port": None,
             "extra_ports": [],
@@ -1580,28 +1586,31 @@ async def test_round12_savings_attrs_per_model(
     savings = _state(hass, entry, "token_savings_total")
     assert savings is not None
     row = savings.attributes["per_model"][MODEL]
-    local_cost = _float(_state(hass, entry, "token_cost_local"))
+    local_state = _state(hass, entry, "token_cost_local")
+    assert local_state is not None
+    local_cost = _float(local_state)
     assert local_cost is not None
     # The paired window: 210 baseline + 150 window = 360 tokens. The
     # deployment declares no cache rates (both fall back to the input
     # price); cached is 0 here, so the plain ratio over the lifetime
     # counts (1400, 580) still applies. The ledger and the read share the
-    # same window marginal — the identity is exact.
+    # same window marginal — the identity is exact (raw audit attr).
     blend = (1400.0 * 1.0 + 580.0 * 2.0) / 1980.0
+    raw_local = local_state.attributes["local_window"]
     assert row["tokens"] == pytest.approx(1980.0)
     assert row["saved_total"] == pytest.approx(
-        (360.0 / 1_000_000.0) * (blend - local_cost), rel=0.01
+        (360.0 / 1_000_000.0) * (blend - raw_local), rel=0.01
     )
-    expected_local = (360.0 / 1_000_000.0) * local_cost
+    expected_local = (360.0 / 1_000_000.0) * raw_local
     assert row["local_total"] == pytest.approx(expected_local, rel=0.01)
     assert row["cloud_total"] == pytest.approx(
         row["saved_total"] + row["local_total"],
         rel=0.01,  # type: ignore[operator]
     )
     spend = _float(_state(hass, entry, "token_spend_total"))
-    assert savings.attributes["local_total"] == pytest.approx(spend, rel=0.01)
+    assert savings.attributes["local_total"] == pytest.approx(spend, abs=0.0001)
     assert savings.attributes["cloud_total"] == pytest.approx(
-        savings.attributes["local_total"] + _float(savings), rel=0.01
+        savings.attributes["local_total"] + _float(savings), abs=0.0002
     )
 
 
@@ -2209,7 +2218,9 @@ async def test_equal_snapshot_refresh_notifies_economics_sensors(
     nudge listeners so the energy/spend entities reflect it.
     """
     holder: dict[str, Any] = {"payload": services_payload(vllm_record())}
-    entry = await _setup(hass, aioclient_mock, holder)
+    entry = await _setup(
+        hass, aioclient_mock, holder, status=status_with_power(total_w=10000.0)
+    )
     runtime = get_runtime_data(entry)
     economics = runtime.economics
     assert isinstance(economics, TokenEconomics)
@@ -2220,7 +2231,7 @@ async def test_equal_snapshot_refresh_notifies_economics_sensors(
     assert economics.energy_kwh > before
     after = _float(_state(hass, entry, "energy"))
     assert after is not None
-    assert after == pytest.approx(economics.energy_kwh, rel=1e-6)
+    assert after == pytest.approx(round(economics.energy_kwh, 4), abs=0.0001)
     assert after > before
 
 
@@ -2358,5 +2369,5 @@ async def test_setup_with_corrupted_huge_int_options_does_not_crash(
 
     assert resolve_interval(entry.options) == pytest.approx(5.0)
     assert resolve_services_interval(entry.options) == pytest.approx(60.0)
-    assert resolve_metrics_interval(entry.options) == pytest.approx(2.0)
+    assert resolve_metrics_interval(entry.options) == pytest.approx(5.0)
     assert resolve_check_interval(entry.options) == pytest.approx(21600.0)

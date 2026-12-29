@@ -397,7 +397,7 @@ async def test_two_config_entries_starting_together_get_the_loaded_settings(
         )
         aioclient_mock.get(f"{base}{STATUS_ENDPOINT}", json=status)
         aioclient_mock.get(
-            f"{base}{EVENTS_ENDPOINT}", params={"interval": "1.0"}, data=b""
+            f"{base}{EVENTS_ENDPOINT}", params={"interval": "2.0"}, data=b""
         )
         aioclient_mock.get(
             f"{base}{SERVICES_ENDPOINT}", json={"servers": [], "meta": {}}

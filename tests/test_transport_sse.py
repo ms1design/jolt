@@ -725,22 +725,22 @@ async def test_factory_selects_transport_by_mode(
 @pytest.mark.parametrize(
     ("options", "expected"),
     [
-        ({}, 1.0),  # default mode sse -> default stream interval
-        ({CONF_STREAM_INTERVAL: 0.1}, 0.5),  # lower clamp
+        ({}, 2.0),  # default mode sse -> default stream interval
+        ({CONF_STREAM_INTERVAL: 0.1}, 1.0),  # lower clamp
         ({CONF_STREAM_INTERVAL: 120}, 60.0),  # upper clamp
         ({CONF_STREAM_INTERVAL: "3"}, 3.0),  # coerced
-        ({CONF_STREAM_INTERVAL: "abc"}, 1.0),  # garbage -> default
-        ({CONF_STREAM_INTERVAL: None}, 1.0),
-        ({CONF_STREAM_INTERVAL: float("nan")}, 1.0),  # NaN -> default
-        ({CONF_STREAM_INTERVAL: float("inf")}, 1.0),  # inf -> default
-        ({CONF_STREAM_INTERVAL: float("-inf")}, 1.0),
-        ({CONF_STREAM_INTERVAL: -2}, 0.5),  # negative -> lower clamp
+        ({CONF_STREAM_INTERVAL: "abc"}, 2.0),  # garbage -> default
+        ({CONF_STREAM_INTERVAL: None}, 2.0),
+        ({CONF_STREAM_INTERVAL: float("nan")}, 2.0),  # NaN -> default
+        ({CONF_STREAM_INTERVAL: float("inf")}, 2.0),  # inf -> default
+        ({CONF_STREAM_INTERVAL: float("-inf")}, 2.0),
+        ({CONF_STREAM_INTERVAL: -2}, 1.0),  # negative -> lower clamp
         ({CONF_MODE: MODE_POLL}, 5.0),  # poll default
         ({CONF_MODE: MODE_POLL, CONF_INTERVAL: 1}, 2.0),  # poll floor only
     ],
 )
 def test_resolve_interval_mode_aware(options: dict[str, Any], expected: float) -> None:
-    """Interval resolution: sse clamps 0.5–60, poll keeps its 2 s floor."""
+    """Interval resolution: sse clamps 1–60 (2 s default), poll keeps its 2 s floor."""
     assert resolve_interval(options) == expected
 
 

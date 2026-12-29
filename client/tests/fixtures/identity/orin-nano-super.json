@@ -1,6 +1,6 @@
 {
-  "agent": "0.1.9",
-  "agent_semver": "0.1.9",
+  "agent": "0.1.10",
+  "agent_semver": "0.1.10",
   "module": "NVIDIA Jetson Orin Nano (Developer kit)",
   "model": "p3767-0005",
   "p_number": "p3767-0005",

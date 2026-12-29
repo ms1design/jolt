@@ -920,6 +920,31 @@ async def test_same_version_reinstall_success_uses_canonical_layout(
     assert state["previous"]["version"] == "1.0.0"
 
 
+def test_same_version_swap_relocates_venv_shebangs(tmp_path: Path) -> None:
+    releases = tmp_path / "opt" / "releases"
+    canonical = releases / "1.0.0"
+    backup = releases / "1.0.0.prev-abc123"
+    staged = releases / ".1.0.0.staging-def456"
+    canonical.mkdir(parents=True)
+    (canonical / "OLD").write_text("old\n")
+    (staged / "venv" / "bin").mkdir(parents=True)
+    script = staged / "venv" / "bin" / "jolt-agent"
+    script.write_text(f"#!{staged}/venv/bin/python\nprint('ok')\n")
+    cfg = staged / "venv" / "pyvenv.cfg"
+    cfg.write_text(f"command = /usr/bin/python3 -m venv {staged}/venv\n")
+    upgrade_module._swap_canonical_release_sync(canonical, staged, backup)
+    assert (
+        (canonical / "venv" / "bin" / "jolt-agent")
+        .read_text()
+        .startswith(f"#!{canonical}/venv/bin/python")
+    )
+    assert (
+        f"command = /usr/bin/python3 -m venv {canonical}/venv"
+        in (canonical / "venv" / "pyvenv.cfg").read_text()
+    )
+    assert (backup / "OLD").read_text() == "old\n"
+
+
 async def test_same_version_restart_failure_restores_canonical_release(
     state_dir: Path, tmp_path: Path
 ) -> None:

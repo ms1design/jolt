@@ -3,7 +3,7 @@ message: If you use this software, please cite it using the metadata from this f
 title: >-
   Jolt: every joule your edge AI burns — measured, priced and compared, live in Home Assistant (NVIDIA Jetson and DGX Spark monitoring with an on-device agent).
 type: software
-version: 0.1.12
+version: 0.1.13
 date-released: "2026-12-29"
 authors:
   - given-names: Mieszko

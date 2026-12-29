@@ -14,4 +14,4 @@ config (hatch), the CLI, and the ``/identity`` endpoint.
 
 from __future__ import annotations
 
-__version__ = "0.1.12"
+__version__ = "0.1.13"

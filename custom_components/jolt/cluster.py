@@ -1383,7 +1383,7 @@ class ClusterMemoryUsedSensor(ClusterEntity, SensorEntity):
 
 
 class ClusterTotalPowerSensor(ClusterEntity, SensorEntity):
-    """Cluster total power — the members' whole-board draw, summed W.
+    """Cluster total power — the members' onboard module/GPU draw, summed W.
 
     The hero-grade number: canonical agent totals (jtop ``tot`` on Jetson,
     ``nvidia-smi power.draw`` on DGX Spark); the GPU/CPU rails sum into

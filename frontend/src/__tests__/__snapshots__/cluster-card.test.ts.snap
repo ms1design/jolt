@@ -21,7 +21,7 @@ exports[`cluster card — state matrix (chip default) > all-online: hero, aggreg
     <!--?lit--><span class="mlabel"><!--?lit-->CPU</span><span class="mval mono"><!--?lit-->34%</span>
   </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="memory" data-entity-id="sensor.dgx_spark_cluster_3_members_memory_used" title="Memory share of the capacity the module reports">
     <!--?lit--><span class="mlabel"><!--?lit-->RAM</span><span class="mval mono"><!--?lit-->64.0G/128.0G</span>
-  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="power" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed whole-board power across member devices">
+  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="power" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed onboard module/GPU power across member devices (not wall power)">
     <!--?lit--><span class="mlabel"><!--?lit-->PWR</span><span class="mval mono"><!--?lit-->120 W</span>
   </button><!----></div>
         <!--?lit--><button type="button" class="menu-btn" aria-label="Card menu" aria-haspopup="menu" aria-expanded="false" aria-controls="jolt-menu">
@@ -65,11 +65,11 @@ exports[`cluster card — state matrix (chip default) > all-online: hero, aggreg
       <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
       <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"></path><path d="M18.4 6.6a9 9 0 1 1-12.8 0"></path></svg></span>
       <span class="panel-label"><!--?lit-->Power</span>
-      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed whole-board power across member devices — opens the displayed aggregate power entity" aria-label="Open total power aggregate details: 120 W"><!--?lit-->120 W</button>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed onboard module/GPU power across member devices (not wall power) — opens the displayed aggregate power entity" aria-label="Open onboard power aggregate details: 120 W"><!--?lit-->120 W</button>
     </summary>
     <div class="panel-body">
       <!--?lit-->
-      <!--?lit--><!----><button type="button" class="row" title="Summed whole-board power across member devices — opens the displayed aggregate power entity" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" aria-label="Open total power aggregate details">
+      <!--?lit--><!----><button type="button" class="row" title="Summed onboard module/GPU power across member devices (not wall power) — opens the displayed aggregate power entity" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" aria-label="Open onboard power aggregate details">
     <!--?lit--><!--?--><span class="rlabel"><!--?lit-->Total power</span><span class="rval mono"><!--?lit-->120 W</span>
   </button><!----><!----><button type="button" class="row" title="Aggregate GPU-rail power across member devices — opens the gpu_power aggregate" data-entity-id="sensor.dgx_spark_cluster_3_members_gpu_power" aria-label="Open GPU power aggregate details">
     <!--?lit--><!--?--><span class="rlabel"><!--?lit-->GPU power</span><span class="rval mono"><!--?lit-->110 W</span>
@@ -136,11 +136,11 @@ exports[`cluster card — state matrix (chip default) > compact variant (legacy 
       <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
       <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"></path><path d="M18.4 6.6a9 9 0 1 1-12.8 0"></path></svg></span>
       <span class="panel-label"><!--?lit-->Power</span>
-      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed whole-board power across member devices — opens the displayed aggregate power entity" aria-label="Open total power aggregate details: 120 W"><!--?lit-->120 W</button>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed onboard module/GPU power across member devices (not wall power) — opens the displayed aggregate power entity" aria-label="Open onboard power aggregate details: 120 W"><!--?lit-->120 W</button>
     </summary>
     <div class="panel-body">
       <!--?lit-->
-      <!--?lit--><!----><button type="button" class="row" title="Summed whole-board power across member devices — opens the displayed aggregate power entity" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" aria-label="Open total power aggregate details">
+      <!--?lit--><!----><button type="button" class="row" title="Summed onboard module/GPU power across member devices (not wall power) — opens the displayed aggregate power entity" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" aria-label="Open onboard power aggregate details">
     <!--?lit--><!--?--><span class="rlabel"><!--?lit-->Total power</span><span class="rval mono"><!--?lit-->120 W</span>
   </button><!----><!----><button type="button" class="row" title="Aggregate GPU-rail power across member devices — opens the gpu_power aggregate" data-entity-id="sensor.dgx_spark_cluster_3_members_gpu_power" aria-label="Open GPU power aggregate details">
     <!--?lit--><!--?--><span class="rlabel"><!--?lit-->GPU power</span><span class="rval mono"><!--?lit-->110 W</span>
@@ -171,7 +171,7 @@ exports[`cluster card — state matrix (chip default) > degraded: banner names t
     <!--?lit--><span class="mlabel"><!--?lit-->CPU</span><span class="mval mono"><!--?lit-->34%</span>
   </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="memory" data-entity-id="sensor.dgx_spark_cluster_3_members_memory_used" title="Memory share of the capacity the module reports">
     <!--?lit--><span class="mlabel"><!--?lit-->RAM</span><span class="mval mono"><!--?lit-->64.0G/128.0G</span>
-  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="power" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed whole-board power across member devices">
+  </button><!----><!----><button type="button" class="mini-stat stat-cell" data-stat="power" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed onboard module/GPU power across member devices (not wall power)">
     <!--?lit--><span class="mlabel"><!--?lit-->PWR</span><span class="mval mono"><!--?lit-->120 W</span>
   </button><!----></div>
         <!--?lit--><button type="button" class="menu-btn" aria-label="Card menu" aria-haspopup="menu" aria-expanded="false" aria-controls="jolt-menu">
@@ -220,11 +220,11 @@ exports[`cluster card — state matrix (chip default) > degraded: banner names t
       <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
       <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"></path><path d="M18.4 6.6a9 9 0 1 1-12.8 0"></path></svg></span>
       <span class="panel-label"><!--?lit-->Power</span>
-      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed whole-board power across member devices — opens the displayed aggregate power entity" aria-label="Open total power aggregate details: 120 W"><!--?lit-->120 W</button>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed onboard module/GPU power across member devices (not wall power) — opens the displayed aggregate power entity" aria-label="Open onboard power aggregate details: 120 W"><!--?lit-->120 W</button>
     </summary>
     <div class="panel-body">
       <!--?lit-->
-      <!--?lit--><!----><button type="button" class="row" title="Summed whole-board power across member devices — opens the displayed aggregate power entity" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" aria-label="Open total power aggregate details">
+      <!--?lit--><!----><button type="button" class="row" title="Summed onboard module/GPU power across member devices (not wall power) — opens the displayed aggregate power entity" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" aria-label="Open onboard power aggregate details">
     <!--?lit--><!--?--><span class="rlabel"><!--?lit-->Total power</span><span class="rval mono"><!--?lit-->120 W</span>
   </button><!----><!----><button type="button" class="row" title="Aggregate GPU-rail power across member devices — opens the gpu_power aggregate" data-entity-id="sensor.dgx_spark_cluster_3_members_gpu_power" aria-label="Open GPU power aggregate details">
     <!--?lit--><!--?--><span class="rlabel"><!--?lit-->GPU power</span><span class="rval mono"><!--?lit-->110 W</span>
@@ -279,7 +279,7 @@ exports[`cluster card — state matrix (chip default) > detailed variant: metric
     <span class="metric-bar">
       <span class="fill" style="width: 50%"></span>
     </span>
-  </button><!----><!----><button type="button" class="metric stat-cell" data-stat="power" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed whole-board power across member devices">
+  </button><!----><!----><button type="button" class="metric stat-cell" data-stat="power" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed onboard module/GPU power across member devices (not wall power)">
     <!--?lit--><span class="metric-head">
       <span class="mlabel"><!--?lit-->PWR</span>
       <span class="mval mono"><!--?lit-->120 W</span>
@@ -323,11 +323,11 @@ exports[`cluster card — state matrix (chip default) > detailed variant: metric
       <!--?lit--><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
       <span class="panel-icon"><!--?lit--><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"></path><path d="M18.4 6.6a9 9 0 1 1-12.8 0"></path></svg></span>
       <span class="panel-label"><!--?lit-->Power</span>
-      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed whole-board power across member devices — opens the displayed aggregate power entity" aria-label="Open total power aggregate details: 120 W"><!--?lit-->120 W</button>
+      <!--?lit--><button type="button" class="panel-summary panel-summary-activate" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" title="Summed onboard module/GPU power across member devices (not wall power) — opens the displayed aggregate power entity" aria-label="Open onboard power aggregate details: 120 W"><!--?lit-->120 W</button>
     </summary>
     <div class="panel-body">
       <!--?lit-->
-      <!--?lit--><!----><button type="button" class="row" title="Summed whole-board power across member devices — opens the displayed aggregate power entity" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" aria-label="Open total power aggregate details">
+      <!--?lit--><!----><button type="button" class="row" title="Summed onboard module/GPU power across member devices (not wall power) — opens the displayed aggregate power entity" data-entity-id="sensor.dgx_spark_cluster_3_members_total_power" aria-label="Open onboard power aggregate details">
     <!--?lit--><!--?--><span class="rlabel"><!--?lit-->Total power</span><span class="rval mono"><!--?lit-->120 W</span>
   </button><!----><!----><button type="button" class="row" title="Aggregate GPU-rail power across member devices — opens the gpu_power aggregate" data-entity-id="sensor.dgx_spark_cluster_3_members_gpu_power" aria-label="Open GPU power aggregate details">
     <!--?lit--><!--?--><span class="rlabel"><!--?lit-->GPU power</span><span class="rval mono"><!--?lit-->110 W</span>

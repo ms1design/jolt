@@ -15,7 +15,10 @@ recovers a late provider, survives failing ticks, and stops with the app.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+import signal
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -349,3 +352,67 @@ async def test_status_cache_single_flight_per_key_never_blocks_other_keys() -> N
     release.set()
     assert await first == await second == {"ok": ["cpu"]}
     assert slow_calls == [("cpu",)]  # same-key callers shared one build
+
+
+async def test_run_agent_on_serving_runs_after_serve_agent_yields(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``on_serving`` fires after the listener/yield, before the stop wait."""
+    events: list[str] = []
+
+    @asynccontextmanager
+    async def fake_serve_agent(
+        config: AgentConfig, *, services: object = None
+    ) -> AsyncIterator[object]:
+        del config, services
+        events.append("bound")
+        try:
+            yield object()
+        finally:
+            events.append("cleanup")
+
+    loop = asyncio.get_running_loop()
+    handlers: dict[int, Callable[[], None]] = {}
+
+    def _capture_signal(sig: int, callback: Callable[..., None], *args: object) -> None:
+        handlers[sig] = lambda: callback(*args)
+
+    async def on_serving() -> None:
+        events.append("serving")
+        handlers[signal.SIGTERM]()
+
+    monkeypatch.setattr(loop, "add_signal_handler", _capture_signal)
+    monkeypatch.setattr(app_module, "serve_agent", fake_serve_agent)
+
+    await app_module.run_agent(AgentConfig(state_dir=tmp_path), on_serving=on_serving)
+    assert events == ["bound", "serving", "cleanup"]
+
+
+async def test_run_agent_on_serving_skipped_when_bind_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A bind failure before the yield never starts mDNS."""
+
+    @asynccontextmanager
+    async def failing_serve_agent(
+        config: AgentConfig, *, services: object = None
+    ) -> AsyncIterator[object]:
+        del config, services
+        raise OSError("address already in use")
+        yield  # pragma: no cover
+
+    called: list[bool] = []
+
+    async def on_serving() -> None:
+        called.append(True)
+
+    def _ignore_signal(*_args: object) -> None:
+        return None
+
+    loop = asyncio.get_running_loop()
+    monkeypatch.setattr(loop, "add_signal_handler", _ignore_signal)
+    monkeypatch.setattr(app_module, "serve_agent", failing_serve_agent)
+
+    with pytest.raises(OSError, match="address already in use"):
+        await app_module.run_agent(AgentConfig(state_dir=tmp_path), on_serving=on_serving)
+    assert called == []

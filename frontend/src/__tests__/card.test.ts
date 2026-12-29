@@ -2139,7 +2139,7 @@ describe("r15: costs section", () => {
   const row = (el: Awaited<ReturnType<typeof render>>, key: string) =>
     panel(el, "costs")?.querySelector(`[data-cost-row="${key}"]`);
 
-  it("gating: absent without entities; six rows; partial via omit", async () => {
+  it("gating: absent without entities; rows; partial via omit", async () => {
     const bare = await render({}, makeHass({ inference: "legacy" }));
     expect(panel(bare, "costs")).toBeNull();
 
@@ -2154,6 +2154,9 @@ describe("r15: costs section", () => {
       "saved total",
       "spent",
       "energy",
+      "inference energy",
+      "idle energy",
+      "energy cost",
     ]);
     // Header summary leads with Saved — the value is token_savings_total.
     expect(section.querySelector(".panel-summary")?.textContent).toMatch(/^Saved/);
@@ -2177,10 +2180,50 @@ describe("r15: costs section", () => {
     expect(row(el, "saved total")?.querySelector(".rval")?.textContent).toBe("€0.25");
     expect(row(el, "spent")?.querySelector(".rval")?.textContent).toBe("€1.10");
     expect(row(el, "energy")?.querySelector(".rval")?.textContent).toBe("1.234 kWh");
+    expect(
+      row(el, "inference energy")?.querySelector(".rval")?.textContent,
+    ).toBe("0.800 kWh");
+    expect(row(el, "idle energy")?.querySelector(".rval")?.textContent).toBe(
+      "0.434 kWh",
+    );
+    expect(row(el, "energy cost")?.querySelector(".rval")?.textContent).toBe(
+      "€4.44",
+    );
     // the label title carries the one-line derivation
     expect(row(el, "saved total")?.querySelector(".rlabel")?.getAttribute("title")).toContain(
       "accrued",
     );
+
+    // External meter rows render only when their entities exist.
+    const meterHass = makeHass({ inference: true });
+    const meterId = "sensor.jetson_orin_nx_16gb_external_energy";
+    const base = meterHass.states["sensor.jetson_orin_nx_16gb_energy"]!;
+    meterHass.states[meterId] = {
+      ...base,
+      entity_id: meterId,
+      state: "12.5",
+      attributes: {
+        ...base.attributes,
+        unit_of_measurement: "kWh",
+        source_entity: "sensor.wall_meter",
+      },
+    };
+    const meterEntities = meterHass.entities;
+    if (meterEntities !== undefined && !Array.isArray(meterEntities)) {
+      meterEntities[meterId] = {
+        entity_id: meterId,
+        device_id: DEVICE_ID,
+      } as HaEntityRegistryEntry;
+    }
+    meterHass.registry.push({
+      entity_id: meterId,
+      device_id: DEVICE_ID,
+      unique_id: `${DEVICE_ID}-external_energy`,
+    } as HaEntityRegistryEntry);
+    const meterEl = await render({}, meterHass);
+    expect(
+      row(meterEl, "total usage")?.querySelector(".rval")?.textContent,
+    ).toBe("12.500 kWh");
 
     const dashHass = makeHass({ inference: true });
     dashHass.states["sensor.jetson_orin_nx_16gb_token_spend_total"]!.state = "unknown";
@@ -2558,7 +2601,7 @@ describe("r20: envelope-driven power bars", () => {
     return hass;
   };
 
-  /** the rendered fill width % of the device power metric bar */
+  /** the rendered fill width % of the onboard power metric bar */
   const barPct = (el: JoltDeviceCard): number =>
     Number.parseInt(
       shadow(el)

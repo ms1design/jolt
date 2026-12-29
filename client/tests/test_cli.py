@@ -110,8 +110,14 @@ def test_bare_invocation_serves(
     ran: list[tuple[AgentConfig, bool, ServicesProber | None]] = []
 
     async def fake_run(
-        config: AgentConfig, *, dev: bool = False, services: ServicesProber | None = None
+        config: AgentConfig,
+        *,
+        dev: bool = False,
+        services: ServicesProber | None = None,
+        on_serving: object = None,
     ) -> None:
+        if callable(on_serving):
+            await on_serving()
         ran.append((config, dev, services))
 
     monkeypatch.setattr(cli, "run_agent", fake_run)
@@ -137,8 +143,14 @@ def test_serve_passes_flags_to_run_agent(
     ran: list[tuple[AgentConfig, bool, ServicesProber | None]] = []
 
     async def fake_run(
-        config: AgentConfig, *, dev: bool = False, services: ServicesProber | None = None
+        config: AgentConfig,
+        *,
+        dev: bool = False,
+        services: ServicesProber | None = None,
+        on_serving: object = None,
     ) -> None:
+        if callable(on_serving):
+            await on_serving()
         ran.append((config, dev, services))
 
     monkeypatch.setattr(cli, "run_agent", fake_run)
@@ -174,16 +186,22 @@ def test_serve_bind_failure_exits_1(
     failures: list[tuple[AgentConfig, bool, ServicesProber | None]] = []
 
     async def bind_fail(
-        config: AgentConfig, *, dev: bool = False, services: ServicesProber | None = None
+        config: AgentConfig,
+        *,
+        dev: bool = False,
+        services: ServicesProber | None = None,
+        on_serving: object = None,
     ) -> None:
+        del on_serving
         failures.append((config, dev, services))
         raise OSError("address already in use")
 
     monkeypatch.setattr(cli, "run_agent", bind_fail)
     code = cli.main(["serve", "--state-dir", str(tmp_path)])
     assert code == 1
-    # The advertiser still got its clean shutdown.
-    assert fake_advertiser.stop.await_count == 1
+    # Bind failed before the serving hook: mDNS never started, nothing to stop.
+    assert fake_advertiser.start.await_count == 0
+    assert fake_advertiser.stop.await_count == 0
 
 
 def test_main_module_exports_main() -> None:
@@ -204,8 +222,14 @@ def test_serve_constructs_autostart_prober(
     seen: list[tuple[AgentConfig, bool, ServicesProber | None]] = []
 
     async def fake_run(
-        config: AgentConfig, *, dev: bool = False, services: ServicesProber | None = None
+        config: AgentConfig,
+        *,
+        dev: bool = False,
+        services: ServicesProber | None = None,
+        on_serving: object = None,
     ) -> None:
+        if callable(on_serving):
+            await on_serving()
         seen.append((config, dev, services))
 
     monkeypatch.setattr(cli, "run_agent", fake_run)
@@ -429,8 +453,14 @@ def test_serve_applies_services_options(
     seen: list[tuple[AgentConfig, bool, ServicesProber | None]] = []
 
     async def fake_run(
-        config: AgentConfig, *, dev: bool = False, services: ServicesProber | None = None
+        config: AgentConfig,
+        *,
+        dev: bool = False,
+        services: ServicesProber | None = None,
+        on_serving: object = None,
     ) -> None:
+        if callable(on_serving):
+            await on_serving()
         seen.append((config, dev, services))
 
     monkeypatch.setattr(cli, "run_agent", fake_run)
@@ -463,8 +493,14 @@ def test_serve_bad_probe_spec_exits_2(
     ran: list[tuple[AgentConfig, bool, ServicesProber | None]] = []
 
     async def fake_run(
-        config: AgentConfig, *, dev: bool = False, services: ServicesProber | None = None
+        config: AgentConfig,
+        *,
+        dev: bool = False,
+        services: ServicesProber | None = None,
+        on_serving: object = None,
     ) -> None:
+        if callable(on_serving):
+            await on_serving()
         ran.append((config, dev, services))
 
     monkeypatch.setattr(cli, "run_agent", fake_run)

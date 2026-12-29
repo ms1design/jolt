@@ -1106,6 +1106,17 @@ async def _restore_economics(
             value = _finite_float(stored.state.state)
             if value is not None:
                 values[key] = value
+        if key == "energy_kwh":
+            for split_key in ("inference_kwh", "idle_kwh"):
+                if extra is not None and split_key in extra:
+                    raw_split = extra.get(split_key)
+                else:
+                    # State-based restore fallback (older blob / extra data
+                    # lacking the split keys): read the live attributes.
+                    raw_split = stored.state.attributes.get(split_key)
+                split_value = _finite_float(raw_split)
+                if split_value is not None:
+                    values[split_key] = split_value
         if key == "savings_total":
             if extra is not None and "model_saved" in extra:
                 _restore_model_map(extra.get("model_saved"), model_saved)
@@ -1121,6 +1132,8 @@ async def _restore_economics(
                 model_cloud.update(attr_cloud)
     economics.restore(
         energy_kwh=values.get("energy_kwh"),
+        inference_kwh=values.get("inference_kwh"),
+        idle_kwh=values.get("idle_kwh"),
         spend_total=values.get("spend_total"),
         savings_total=values.get("savings_total"),
         model_saved=model_saved,

@@ -92,6 +92,12 @@ DEFAULT_COST_TRACKING_ENABLED = True
 # daily fetch, then the manual rate below.
 CONF_FX_ENTITY = "fx_entity"
 CONF_FX_RATE = "fx_rate"
+# Optional per-device external energy meter entity (sensor, device_class
+# energy) reporting the device's total (wall) usage. When set the
+# integration exposes its reading as `external_energy` and prices total
+# usage in `total_energy_cost`; token-marginal cost stays onboard-energy
+# based. Empty/absent = not configured.
+CONF_EXTERNAL_ENERGY_ENTITY = "external_energy_entity"
 # ECB eurofxref daily XML — the keyless built-in FX source (EUR-based rates;
 # USD->X = rate_X / rate_USD). 24 h cache; offline keeps the stale rate.
 ECB_FX_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"

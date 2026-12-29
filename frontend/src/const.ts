@@ -109,7 +109,7 @@ export const CLUSTER_SUFFIX = {
   cpu: "cpu_utilization",
   gpu: "gpu_utilization",
   memoryUsed: "memory_used",
-  /** Hero-grade number: the members' whole-board draw. */
+  /** Hero-grade number: the members' summed onboard module/GPU draw. */
   powerTotal: "total_power",
   /** GPU-rail sum — jetson-only (spark serves no rails). */
   power: "gpu_power",
@@ -252,6 +252,8 @@ export const ENTITY_SUFFIX = {
   // + the device-level rollups
   llmFamily: "llm_",
   energy: "energy",
+  externalEnergy: "external_energy",
+  totalEnergyCost: "total_energy_cost",
   joulesPerToken: "joules_per_token",
   tokenCostLocal: "token_cost_local",
   // Legacy cost-entity name — the resolver prefers `token_cost_local`

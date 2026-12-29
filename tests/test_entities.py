@@ -905,10 +905,10 @@ async def test_entity_count_guard_default_enabled_budget(
 
     the telemetry layer budgets 25; the control layer adds the
     control entities (cpu core + governor rows default-enabled, plus
-    the board diagnostics sensors); the seven device-scoped
+    the board diagnostics sensors); the eight device-scoped
     token-economics sensors complete the set — the fully-loaded Orin
-    fixture lands at 62 enabled (25 + cores/control + economics + the
-    three engine rows the fixture serves), budget 62 (exact: any drift
+    fixture lands at 63 enabled (25 + cores/control + economics + the
+    three engine rows the fixture serves), budget 63 (exact: any drift
     trips the guard).
     """
     entry = await _setup_entry(
@@ -917,7 +917,7 @@ async def test_entity_count_guard_default_enabled_budget(
     entries = _registry_entries(hass, entry)
 
     enabled = [reg for reg in entries.values() if reg.disabled_by is None]
-    assert 0 < len(enabled) <= 62
+    assert 0 < len(enabled) <= 63
 
 
 # ------------------------------------------------- None ⇒ unavailable rules --

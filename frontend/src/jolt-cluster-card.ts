@@ -603,7 +603,7 @@ export class JoltClusterCard extends JoltCardBase<JoltClusterCardConfig> {
           label: "PWR",
           value: fmtWatts(watts),
           fraction: watts === null ? null : watts / this._powerEnvelope(resolved),
-          title: "Summed whole-board power across member devices",
+          title: "Summed onboard module/GPU power across member devices (not wall power)",
           entityId: entity?.entity_id,
           onClick: () => this._moreInfo(entity?.entity_id),
         };
@@ -732,7 +732,7 @@ export class JoltClusterCard extends JoltCardBase<JoltClusterCardConfig> {
     const cpuWatts = this._finite(resolved.cpuPower);
     const panelWatts = this._finite(resolved.power) ?? gpuWatts;
     const powerEntity = this._displayedPowerEntity(resolved);
-    // Whole-board total leads; GPU/CPU rails ride as rows where members
+    // Onboard module/GPU total leads; GPU/CPU rails ride as rows where members
     // serve them (jetson) — the DGX Spark renders the total only. No
     // displayed aggregate entity ⇒ no inert "Total power —" row: the
     // panel collapses unless a rail row has data to show.
@@ -744,9 +744,9 @@ export class JoltClusterCard extends JoltCardBase<JoltClusterCardConfig> {
           fmtWatts(panelWatts),
           () => this._moreInfo(powerEntity.entity_id),
           undefined,
-          "Summed whole-board power across member devices — opens the displayed aggregate power entity",
+          "Summed onboard module/GPU power across member devices (not wall power) — opens the displayed aggregate power entity",
           powerEntity.entity_id,
-          "Open total power aggregate details",
+          "Open onboard power aggregate details",
         ),
       );
     }
@@ -789,8 +789,8 @@ export class JoltClusterCard extends JoltCardBase<JoltClusterCardConfig> {
           : {
               entityId: powerEntity.entity_id,
               title:
-                "Summed whole-board power across member devices — opens the displayed aggregate power entity",
-              ariaLabel: `Open total power aggregate details: ${powerSummary}`,
+                "Summed onboard module/GPU power across member devices (not wall power) — opens the displayed aggregate power entity",
+              ariaLabel: `Open onboard power aggregate details: ${powerSummary}`,
               onClick: () => this._moreInfo(powerEntity.entity_id),
             };
       panels.push(

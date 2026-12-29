@@ -355,7 +355,15 @@ function buildHost(
       port: 8000,
       auth_required: false,
     });
-    put(entity("sensor", "energy"), "1.234", { unit_of_measurement: "kWh" });
+    put(entity("sensor", "energy"), "1.234", {
+      unit_of_measurement: "kWh",
+      inference_kwh: 0.8,
+      idle_kwh: 0.434,
+    });
+    put(entity("sensor", "total_energy_cost"), "4.44", {
+      unit_of_measurement: "EUR",
+      cost_basis: "onboard_power",
+    });
     put(entity("sensor", "joules_per_token"), "0.0021", {
       unit_of_measurement: "J/token",
     });

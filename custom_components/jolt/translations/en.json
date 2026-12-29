@@ -97,7 +97,8 @@
               "litellm_admin_key": "LiteLLM admin key",
               "cost_tracking_enabled": "Cost tracking",
               "fx_entity": "FX rate entity",
-              "fx_rate": "Manual FX rate"
+              "fx_rate": "Manual FX rate",
+              "external_energy_entity": "External energy meter"
             },
             "data_description": {
               "services_scan_enabled": "Poll the agent's cached inference scan.",
@@ -110,7 +111,8 @@
               "litellm_admin_key": "Optional key with access to the LiteLLM proxy (the admin/master key). Opens the proxy's model list and its /metrics counter endpoint for the agent, and powers the cloud-side price blend. Without it the cloud and savings sensors stay unavailable.",
               "cost_tracking_enabled": "Master switch for the cost sensors (token cost, savings, spend). Energy, joules-per-token and tokens/s keep working without it.",
               "fx_entity": "Optional sensor whose state is the USD → display-currency rate. Wins over the built-in ECB daily feed and the manual rate.",
-              "fx_rate": "Manual USD → display-currency rate, used when no FX entity answers and the ECB daily feed is unreachable."
+              "fx_rate": "Manual USD → display-currency rate, used when no FX entity answers and the ECB daily feed is unreachable.",
+              "external_energy_entity": "Optional external energy meter (sensor with device class energy, e.g. a smart socket) whose state is the device's total usage in kWh. When set, the integration exposes external_energy (meter total) and total_energy_cost (full cost including idle at the tariff); token-marginal local cost stays based on the onboard energy integral."
             }
           },
           "updates": {
@@ -251,6 +253,9 @@
       "energy": {
         "name": "energy"
       },
+      "external_energy": {
+        "name": "external energy"
+      },
       "fan_percent": {
         "name": "fan percent"
       },
@@ -285,7 +290,7 @@
         "name": "memory used"
       },
       "power_total": {
-        "name": "power total"
+        "name": "onboard power total"
       },
       "swap_used": {
         "name": "swap used"
@@ -305,6 +310,9 @@
       "token_spend_total": {
         "name": "token spend total"
       },
+      "total_energy_cost": {
+        "name": "total energy cost"
+      },
       "uptime": {
         "name": "uptime"
       },
@@ -315,7 +323,7 @@
         "name": "interconnect speed"
       },
       "total_power": {
-        "name": "total power"
+        "name": "onboard total power"
       },
       "cpu_power": {
         "name": "cpu power"

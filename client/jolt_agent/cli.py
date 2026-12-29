@@ -353,9 +353,19 @@ async def _serve(args: argparse.Namespace) -> int:
     if services_options:
         services.apply_options({"services": services_options})
     ensure_token_file(config.state_dir)
-    advertiser = await _start_advertiser(config)
+    advertiser: MdnsAdvertiser | None = None
+
+    async def _start_mdns() -> None:
+        nonlocal advertiser
+        advertiser = await _start_advertiser(config)
+
     try:
-        await run_agent(config, dev=cast("bool", args.dev), services=services)
+        await run_agent(
+            config,
+            dev=cast("bool", args.dev),
+            services=services,
+            on_serving=_start_mdns,
+        )
     finally:
         await services.stop()
         if advertiser is not None:

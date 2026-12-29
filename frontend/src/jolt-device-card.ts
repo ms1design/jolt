@@ -779,7 +779,7 @@ export class JoltDeviceCard extends JoltCardBase<JoltDeviceCardConfig> {
         ICONS.bolt,
         "J/t",
         joules === null ? "\u2013" : fmtFixed(joules, 3),
-        "Energy per token: instant device power draw \u00f7 token throughput",
+        "Energy per token: instant onboard power draw \u00f7 token throughput",
         joules === null,
         resolved.joulesPerToken,
       )}
@@ -788,7 +788,7 @@ export class JoltDeviceCard extends JoltCardBase<JoltDeviceCardConfig> {
         ICONS.coins,
         "local",
         owned === null ? "\u2013" : fmtMoney(fmtFixed(owned, 3), currency),
-        "Marginal energy cost per 1M tokens from your Energy-panel price",
+        "Marginal energy cost per 1M tokens from your Energy-panel tariff (excludes the idle baseline)",
         owned === null,
         resolved.tokenCostLocal,
       )}
@@ -962,8 +962,59 @@ export class JoltDeviceCard extends JoltCardBase<JoltDeviceCardConfig> {
     pushRow(
       "energy",
       "energy",
-      "Device energy integrated from the power draw, in kWh",
+      "Onboard module/GPU energy integrated from the power draw (not wall power), in kWh",
       resolved.energy,
+      (finite) =>
+        finite === null ? "\u2014" : `${fmtFixed(finite, 3)} kWh`,
+    );
+    const addEnergyAttrRow = (
+      key: string,
+      label: string,
+      title: string,
+      attrKey: string,
+    ): void => {
+      const entity = resolved.energy;
+      if (entity === undefined) return;
+      const raw = entity.attributes?.[attrKey];
+      const finite =
+        typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+      rows.push(
+        row(
+          key,
+          label,
+          title,
+          finite === null ? "\u2014" : `${fmtFixed(finite, 3)} kWh`,
+          entity,
+        ),
+      );
+    };
+    addEnergyAttrRow(
+      "inference energy",
+      "inference energy",
+      "Onboard energy integrated while tokens were flowing \u2014 the raw inference share (scrape-window granularity)",
+      "inference_kwh",
+    );
+    addEnergyAttrRow(
+      "idle energy",
+      "idle energy",
+      "Onboard energy integrated while no token flow was attributed \u2014 the raw idle share",
+      "idle_kwh",
+    );
+    pushRow(
+      "energy cost",
+      "energy cost",
+      "Full energy cost at the current tariff, including idle \u2014 not the token-marginal local cost",
+      resolved.totalEnergyCost,
+      (finite) =>
+        finite === null
+          ? "\u2014"
+          : fmtMoney(fmtFixed(finite, 2), currency),
+    );
+    pushRow(
+      "total usage",
+      "total usage",
+      "External energy meter total usage in kWh (source entity in the state attributes)",
+      resolved.externalEnergy,
       (finite) =>
         finite === null ? "\u2014" : `${fmtFixed(finite, 3)} kWh`,
     );
@@ -1051,6 +1102,8 @@ export class JoltDeviceCard extends JoltCardBase<JoltDeviceCardConfig> {
       resolved.tokenSavingsTotal,
       resolved.tokenSpendTotal,
       resolved.energy,
+      resolved.totalEnergyCost,
+      resolved.externalEnergy,
     ].some((entity) => entity !== undefined);
     if (!any) return nothing;
 

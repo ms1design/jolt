@@ -69,6 +69,7 @@ from .const import (
     CONF_CONTROLS_ENABLE,
     CONF_COST_TRACKING_ENABLED,
     CONF_DEVICE_ID,
+    CONF_EXTERNAL_ENERGY_ENTITY,
     CONF_FX_ENTITY,
     CONF_FX_RATE,
     CONF_INTERVAL,
@@ -448,6 +449,9 @@ def build_options_schema(
         ),
         CONF_FX_ENTITY: _entity_id_default(options, CONF_FX_ENTITY),
         CONF_FX_RATE: _optional_number(options, CONF_FX_RATE),
+        CONF_EXTERNAL_ENERGY_ENTITY: _entity_id_default(
+            options, CONF_EXTERNAL_ENERGY_ENTITY
+        ),
     }
     services = section(
         vol.Schema(
@@ -530,6 +534,13 @@ def build_options_schema(
                             mode=NumberSelectorMode.BOX,
                         )
                     ),
+                ),
+                vol.Optional(
+                    CONF_EXTERNAL_ENERGY_ENTITY,
+                    default=services_defaults[CONF_EXTERNAL_ENERGY_ENTITY],
+                ): vol.Any(
+                    None,
+                    EntitySelector({"domain": "sensor", "device_class": ["energy"]}),
                 ),
             }
         ),
@@ -748,6 +759,10 @@ def sanitize_options(
         new_options.pop(retired, None)
     entity = new_options.get(CONF_FX_ENTITY)
     new_options[CONF_FX_ENTITY] = entity.strip() if isinstance(entity, str) else ""
+    external = new_options.get(CONF_EXTERNAL_ENERGY_ENTITY)
+    new_options[CONF_EXTERNAL_ENERGY_ENTITY] = (
+        external.strip() if isinstance(external, str) else ""
+    )
 
     # the global proxy host is a FORM-ONLY key (the save path
     # routes it to the shared store — it never persists in entry options);
@@ -864,6 +879,8 @@ class JetsonConfigFlow(ConfigFlow, domain=DOMAIN):
         the stored host/port untouched and abort ``already_configured`` with
         no reload; verified same-device re-announcements update through
         :meth:`_async_update_configured_entry_and_abort` (single reload owner).
+        A same-address re-announcement skips the probe (nothing to move) but
+        still requests the coalesced reload when the entry is in SETUP_RETRY.
         """
         unique_id = self.unique_id
         if unique_id is None:
@@ -876,6 +893,19 @@ class JetsonConfigFlow(ConfigFlow, domain=DOMAIN):
         stored_token = entry.data.get(CONF_TOKEN)
         if not isinstance(stored_token, str) or not stored_token:
             return None
+        if host == entry.data.get(CONF_HOST) and port == entry.data.get(CONF_PORT):
+            # Same address as the configured entry: nothing to move, so skip
+            # the validation probe. Agent restarts re-announce via mDNS while
+            # the HTTP listener is briefly down; probing here only produced a
+            # spurious "failed cannot_connect; keeping ..." warning. Keep the
+            # reload-owner semantics for a SETUP_RETRY entry (no listeners):
+            # an mDNS announcement is a fast recovery signal, not a no-op.
+            if (
+                self.source in DISCOVERY_SOURCES
+                and entry.state is ConfigEntryState.SETUP_RETRY
+            ):
+                _schedule_entry_reload(self.hass, entry, force_reload=True)
+            return self.async_abort(reason="already_configured")
 
         identity, error = await self._async_validate(host, port, stored_token)
         if error is not None:

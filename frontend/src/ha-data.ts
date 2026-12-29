@@ -61,6 +61,10 @@ export interface ResolvedDevice {
   inferenceServers: InferenceServer[];
   /** Device-level inference rollups — any may be absent. */
   energy?: HaState;
+  /** External energy meter total usage (configured meter, kWh). */
+  externalEnergy?: HaState;
+  /** Full energy cost at the tariff including idle energy. */
+  totalEnergyCost?: HaState;
   joulesPerToken?: HaState;
   tokenCostLocal?: HaState;
   tokenCostCloud?: HaState;
@@ -147,7 +151,7 @@ export interface ResolvedCluster {
   cpu?: HaState;
   gpu?: HaState;
   memory?: HaState;
-  /** Whole-board power sum (`total_power`) — the hero-grade number. */
+  /** Onboard module/GPU power sum (`total_power`) — the hero-grade number. */
   power?: HaState;
   /** GPU-rail sum (`gpu_power`) — jetson-only; the card falls back to it. */
   gpuPower?: HaState;
@@ -675,6 +679,10 @@ export function resolveDevice(
       // path as every other section, never assembled entity ids.
       else if (suffix === S.energy && !resolved.energy)
         resolved.energy = state;
+      else if (suffix === S.externalEnergy && !resolved.externalEnergy)
+        resolved.externalEnergy = state;
+      else if (suffix === S.totalEnergyCost && !resolved.totalEnergyCost)
+        resolved.totalEnergyCost = state;
       else if (suffix === S.joulesPerToken && !resolved.joulesPerToken)
         resolved.joulesPerToken = state;
       else if (suffix === S.tokenCostLocal && !resolved.tokenCostLocal)

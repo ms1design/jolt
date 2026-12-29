@@ -4302,3 +4302,189 @@ def test_note_services_reports_whether_a_new_sample_was_consumed() -> None:
     # consumes nothing.
     assert economics.note_services([], 4.0) is True
     assert TokenEconomics().note_services([], 4.0) is False
+
+
+# ------------------------------------------- raw inference / idle energy --
+
+
+def test_inference_idle_kwh_split_is_independent_of_pricing() -> None:
+    """Raw split accrues with cost tracking off and no tariff configured.
+
+    The flow flag now tracks engine token flow regardless of pricing, so
+    ``inference_kwh`` / ``idle_kwh`` keep conserving ``energy_kwh`` while the
+    money surfaces stay unknown.
+    """
+    economics = TokenEconomics()  # no price, cost tracking default True
+    telem(economics, 100.0, 0.0)  # baseline
+    telem(economics, 100.0, 10.0)  # idle interval
+    unit = 100.0 * 10.0 / JOULES_PER_KWH
+    idle = 2.0 * unit
+    assert economics.energy_kwh == pytest.approx(unit)
+    assert economics.idle_kwh == pytest.approx(unit)
+    assert economics.inference_kwh == 0.0
+    assert economics.energy_cost(economics.energy_kwh) is None
+
+    key: ServerKey = ("vllm", 6001)
+    economics.note_services([(key, metrics(0.0, 0.0))], 10.0)
+    telem(economics, 100.0, 20.0)  # second idle interval
+    economics.note_services([(key, metrics(100.0, 0.0))], 20.0)
+    telem(economics, 100.0, 30.0)  # flowing interval
+    assert economics.inference_kwh == pytest.approx(unit)
+    assert economics.idle_kwh == pytest.approx(idle)
+    assert economics.inference_kwh + economics.idle_kwh == pytest.approx(
+        economics.energy_kwh
+    )
+
+    economics.configure(
+        price_per_kwh=None,
+        price_source=None,
+        cost_tracking=False,
+        currency="USD",
+    )
+    telem(economics, 100.0, 40.0)  # still flowing, tracking off
+    assert economics.inference_kwh == pytest.approx(2.0 * unit)
+    assert economics.inference_kwh + economics.idle_kwh == pytest.approx(
+        economics.energy_kwh
+    )
+
+
+def test_priced_pre_token_energy_flush_reclassifies_idle_as_inference() -> None:
+    """The pending pre-token energy stays idle until the measured window
+    flushes it to inference — the same attribution boundary as spend."""
+    economics = TokenEconomics()
+    priced(economics)  # t=0 baseline at 100 W, price 3.6/kWh
+    tick(economics, 0.0, prompt=0.0, completion=0.0)
+    telem(economics, 100.0, 1.0)  # idle: pending pre-token energy
+    kwh = 100.0 * 1.0 / JOULES_PER_KWH
+    assert economics.idle_kwh == pytest.approx(kwh)
+    assert economics.inference_kwh == 0.0
+    assert economics.spend_total == pytest.approx(0.0)
+
+    tick(economics, 2.0, prompt=100.0, completion=0.0)  # flush
+    assert economics.idle_kwh == pytest.approx(0.0)
+    assert economics.inference_kwh == pytest.approx(kwh)
+    assert economics.spend_total == pytest.approx(kwh * 3.6)
+
+
+def test_energy_split_restore_round_trip_and_legacy_blob() -> None:
+    economics = TokenEconomics()
+    economics.restore(
+        energy_kwh=5.0,
+        inference_kwh=3.0,
+        idle_kwh=2.0,
+        spend_total=None,
+        savings_total=None,
+    )
+    assert economics.inference_kwh == pytest.approx(3.0)
+    assert economics.idle_kwh == pytest.approx(2.0)
+    payload = economics.persisted_state()
+    assert payload["inference_kwh"] == pytest.approx(3.0)
+    assert payload["idle_kwh"] == pytest.approx(2.0)
+
+    restored = TokenEconomics()
+    restored.restore(
+        energy_kwh=payload["energy_kwh"],
+        inference_kwh=payload["inference_kwh"],
+        idle_kwh=payload["idle_kwh"],
+        spend_total=None,
+        savings_total=None,
+    )
+    assert restored.energy_kwh == pytest.approx(5.0)
+    assert restored.inference_kwh == pytest.approx(3.0)
+    assert restored.idle_kwh == pytest.approx(2.0)
+
+    # Old blobs lack the split keys: the restored backlog is classified idle
+    # so the total stays conserved and the split accrues forward.
+    legacy = TokenEconomics()
+    legacy.restore(energy_kwh=4.0, spend_total=None, savings_total=None)
+    assert legacy.energy_kwh == pytest.approx(4.0)
+    assert legacy.inference_kwh == 0.0
+    assert legacy.idle_kwh == pytest.approx(4.0)
+
+    # Garbage split values are ignored like the other non-negative totals.
+    garbage = TokenEconomics()
+    garbage.restore(
+        energy_kwh=4.0,
+        inference_kwh=-1.0,
+        idle_kwh=math.nan,
+        spend_total=None,
+        savings_total=None,
+    )
+    assert garbage.inference_kwh == 0.0
+    assert garbage.idle_kwh == pytest.approx(4.0)
+
+    # Splits are normalized to conserve energy exactly: an over-large
+    # inference clamps to energy (idle 0); a lone idle derives inference.
+    over = TokenEconomics()
+    over.restore(
+        energy_kwh=5.0,
+        inference_kwh=6.0,
+        idle_kwh=1.0,
+        spend_total=None,
+        savings_total=None,
+    )
+    assert over.inference_kwh == pytest.approx(5.0)
+    assert over.idle_kwh == pytest.approx(0.0)
+    assert over.inference_kwh + over.idle_kwh == pytest.approx(over.energy_kwh)
+
+    mismatched = TokenEconomics()
+    mismatched.restore(
+        energy_kwh=5.0,
+        inference_kwh=3.0,
+        idle_kwh=1.0,
+        spend_total=None,
+        savings_total=None,
+    )
+    assert mismatched.inference_kwh == pytest.approx(3.0)
+    assert mismatched.idle_kwh == pytest.approx(2.0)
+    assert mismatched.inference_kwh + mismatched.idle_kwh == pytest.approx(
+        mismatched.energy_kwh
+    )
+
+    only_idle = TokenEconomics()
+    only_idle.restore(
+        energy_kwh=5.0,
+        idle_kwh=2.0,
+        spend_total=None,
+        savings_total=None,
+    )
+    assert only_idle.idle_kwh == pytest.approx(2.0)
+    assert only_idle.inference_kwh == pytest.approx(3.0)
+
+    # Splits without a valid energy total are ignored (no orphaned split).
+    no_energy = TokenEconomics()
+    no_energy.restore(
+        energy_kwh=None,
+        inference_kwh=3.0,
+        idle_kwh=2.0,
+        spend_total=None,
+        savings_total=None,
+    )
+    assert no_energy.inference_kwh == 0.0
+    assert no_energy.idle_kwh == 0.0
+
+
+def test_energy_cost_is_the_shared_full_cost_including_idle_view() -> None:
+    economics = TokenEconomics()
+    assert economics.energy_cost(economics.energy_kwh) is None
+    economics.configure(
+        price_per_kwh=3.6,
+        price_source="static",
+        cost_tracking=True,
+        currency="USD",
+    )
+    telem(economics, 100.0, 0.0)
+    telem(economics, 100.0, 10.0)
+    assert economics.energy_cost(economics.energy_kwh) == pytest.approx(
+        economics.energy_kwh * 3.6
+    )
+    assert economics.energy_cost(None) is None
+    assert economics.energy_cost(-1.0) is None
+    assert economics.energy_cost(math.nan) is None
+    economics.configure(
+        price_per_kwh=3.6,
+        price_source="static",
+        cost_tracking=False,
+        currency="USD",
+    )
+    assert economics.energy_cost(economics.energy_kwh) is None

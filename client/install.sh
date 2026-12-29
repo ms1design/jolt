@@ -679,11 +679,12 @@ ensure_system_jetson_stats() {
     (( DRY_RUN )) && return 0
     local venv="${OPT_ROOT}/releases/${ARG_VERSION}/venv"
     [[ -x "${venv}/bin/python" ]] || return 0
-    local venv_ver sys_ver
+    local venv_ver sys_ver aligned=0 was_active=0
     venv_ver="$("${venv}/bin/python" -c 'from importlib.metadata import version; print(version("jetson-stats"))' 2>/dev/null)" || return 0
     sys_ver="$(python3 -c 'from importlib.metadata import version; print(version("jetson-stats"))' 2>/dev/null)" || sys_ver=""
+    systemctl is-active --quiet jtop.service && was_active=1
     if [[ -n "$sys_ver" ]] && [[ "$sys_ver" == "$venv_ver" ]]; then
-        : # already aligned — still (re)install the paired unit below
+        aligned=1  # already aligned — still (re)install the paired unit below
     elif [[ -n "$sys_ver" ]] \
         && [[ "$(printf '%s\n' "$sys_ver" "$venv_ver" | sort -V | head -1)" != "$sys_ver" ]]; then
         warn "system jetson-stats ${sys_ver} is NEWER than the agent pin ${venv_ver} — leaving it; verify client/service compatibility"
@@ -708,9 +709,12 @@ ensure_system_jetson_stats() {
         warn "jtop --install-service failed — run it manually, then restart jtop (provider_down until then)"
         return 0
     fi
-    # The native installer enables but does not (re)start: apply the new code
-    # now, a running stale server is the same provider_down as a mismatch.
-    if systemctl is-active --quiet jtop.service; then
+    # jtop --install-service enables and starts the unit without restarting an
+    # already-active one. Restart only when the system package actually
+    # changed: an unconditional restart drops /run/jtop.sock and stalls the
+    # agent's ExecStartPre for up to 90 s (all sections unavailable) on every
+    # same-version reinstall.
+    if (( ! aligned && was_active )); then
         systemctl restart jtop.service 2>/dev/null \
             || warn "jtop.service restart failed — the old server keeps running; restart it manually"
     fi
@@ -868,10 +872,9 @@ install_mdns() {
     fi
     if (( ! DRY_RUN )); then
         rm -f -- "$rendered"
-        # Avahi re-reads the service dir on SIGHUP.
-        systemctl reload avahi-daemon 2>/dev/null \
-            || killall -HUP avahi-daemon 2>/dev/null \
-            || warn "avahi-daemon reload failed — service file takes effect on next restart"
+        # No reload here: the agent reloads avahi on startup AFTER its HTTP
+        # listener is live, so HA discovery/re-announcement probes never race
+        # a not-yet-listening API during the service restart.
     fi
 }
 
@@ -886,7 +889,9 @@ configure_firewall() {
         printf '[dry-run] ufw allow in %s/tcp comment jolt-agent\n' "$AGENT_PORT"
         return 0
     fi
-    if ! ufw status 2>/dev/null | head -1 | grep -q active; then
+    local ufw_status
+    ufw_status="$(ufw status 2>/dev/null)"
+    if [[ "${ufw_status%%$'\n'*}" != *active* ]]; then
         say "ufw inactive — skipping firewall rules (best effort)"
         return 0
     fi
@@ -960,9 +965,13 @@ do_uninstall() {
     elif getent passwd "$SERVICE_USER" >/dev/null 2>&1; then
         do_run userdel "$SERVICE_USER"
     fi
-    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | head -1 | grep -q active; then
-        do_run ufw --force delete allow "${MDNS_PORT}/udp" || true
-        do_run ufw --force delete allow "${AGENT_PORT}/tcp" || true
+    if command -v ufw >/dev/null 2>&1; then
+        local ufw_status
+        ufw_status="$(ufw status 2>/dev/null)"
+        if [[ "${ufw_status%%$'\n'*}" == *active* ]]; then
+            do_run ufw --force delete allow "${MDNS_PORT}/udp" || true
+            do_run ufw --force delete allow "${AGENT_PORT}/tcp" || true
+        fi
     fi
     if (( DRY_RUN )); then
         say "[dry-run] done — nothing was touched"

@@ -889,7 +889,9 @@ configure_firewall() {
         printf '[dry-run] ufw allow in %s/tcp comment jolt-agent\n' "$AGENT_PORT"
         return 0
     fi
-    if ! ufw status 2>/dev/null | head -1 | grep -q active; then
+    local ufw_status
+    ufw_status="$(ufw status 2>/dev/null)"
+    if [[ "${ufw_status%%$'\n'*}" != *active* ]]; then
         say "ufw inactive — skipping firewall rules (best effort)"
         return 0
     fi
@@ -963,9 +965,13 @@ do_uninstall() {
     elif getent passwd "$SERVICE_USER" >/dev/null 2>&1; then
         do_run userdel "$SERVICE_USER"
     fi
-    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | head -1 | grep -q active; then
-        do_run ufw --force delete allow "${MDNS_PORT}/udp" || true
-        do_run ufw --force delete allow "${AGENT_PORT}/tcp" || true
+    if command -v ufw >/dev/null 2>&1; then
+        local ufw_status
+        ufw_status="$(ufw status 2>/dev/null)"
+        if [[ "${ufw_status%%$'\n'*}" == *active* ]]; then
+            do_run ufw --force delete allow "${MDNS_PORT}/udp" || true
+            do_run ufw --force delete allow "${AGENT_PORT}/tcp" || true
+        fi
     fi
     if (( DRY_RUN )); then
         say "[dry-run] done — nothing was touched"

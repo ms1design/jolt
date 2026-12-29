@@ -134,7 +134,7 @@ if grep -qF "chown -R \"\${SERVICE_USER}:\${JTOP_GROUP}\" \"\$OPT_ROOT\"" "$INST
 else
     bad "installer chowns opt root + staging for in-service self-upgrade"
 fi
-if grep -c "^ExecStartPre=" <<<"$UNIT_OUT" | grep -q "^3$"; then
+if [[ "$(grep -c "^ExecStartPre=" <<<"$UNIT_OUT")" == "3" ]]; then
     ok "unit has 3 ExecStartPre (2 waits + actmon chmod)"
 else
     bad "unit has 3 ExecStartPre (2 waits + actmon chmod)"
@@ -410,14 +410,17 @@ SH
     chmod +x "$venv_py"
     : > "$calls"
     (
+        # shellcheck disable=SC2030
         export PATH="$root/bin:$PATH"
         export FAKE_CALLS="$calls"
         export FAKE_VENV_JTOP_VERSION="$2"
         export FAKE_SYS_JTOP_VERSION="$3"
         export FAKE_JTOP_ACTIVE="$4"
-        export REAL_PYTHON="$(command -v python3)"
+        # shellcheck disable=SC2034
         DRY_RUN=0
+        # shellcheck disable=SC2034
         OPT_ROOT="$root/opt/jolt-agent"
+        # shellcheck disable=SC2034
         ARG_VERSION=1.0.0
         ensure_system_jetson_stats >/dev/null 2>&1
     )
@@ -448,17 +451,25 @@ mdns_ok=0
 mdns_real_python="$(command -v python3 2>/dev/null || true)"
 if [[ -n "$mdns_real_python" ]]; then
     (
+        # shellcheck disable=SC2031
         export PATH="$mdns_root/bin:$PATH"
         export FAKE_CALLS="$mdns_root/tools-calls"
         export REAL_PYTHON="$mdns_real_python"
+        # shellcheck disable=SC2034
         DRY_RUN=0
+        # shellcheck disable=SC2034
         NO_MDNS=0
+        # shellcheck disable=SC2034
         AVAHISVC_PRESENT=1
+        # shellcheck disable=SC2034
         DEVICE_ID="deadbeef"
+        # shellcheck disable=SC2034
         ARG_VERSION="1.0.0"
+        # shellcheck disable=SC2034
         TOKEN_VALUE="test-token"
         MDNS_CAPTURE="$mdns_root/captured.service"
         export MDNS_CAPTURE
+        # shellcheck disable=SC2329
         emit_file() {
             cp -- "$3" "$MDNS_CAPTURE"
         }

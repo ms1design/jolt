@@ -1,6 +1,6 @@
 {
-  "agent": "0.1.8",
-  "agent_semver": "0.1.8",
+  "agent": "0.1.9",
+  "agent_semver": "0.1.9",
   "module": null,
   "model": "DGX Spark",
   "p_number": "",

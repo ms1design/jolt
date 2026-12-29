@@ -64,7 +64,7 @@
     </td>
     <td width="33%" valign="top">
       <h3>💰&nbsp;Costs: local vs cloud</h3>
-      <p><b>Your-currency per 1M token, truthfully.</b> Live tokens/s, J/token and real-time local cost, with totals accrued — metered onboard energy paired window-by-window to the token deltas measured at the engine scrape cadence (scrape-window granularity, not per-request), against the cloud price of the same token mix.</p><br />
+      <p><b>Your-currency per 1M token, truthfully.</b> Live tokens/s, J/token and accrued local cost vs the cloud price of the same token mix — metered per scrape window.</p><br />
     </td>
     <td width="33%" valign="top">
       <h3>🎛️&nbsp;Cards with an editor</h3>

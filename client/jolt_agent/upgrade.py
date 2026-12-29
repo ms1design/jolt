@@ -24,8 +24,12 @@ The contract: the staged, rollbackable procedure:
    points at a non-canonical directory.
 3. Health-gate passed ⇒ write the upgrade state file (``pending``), then
    atomically flip the ``current`` symlink (tmp symlink + rename + dir fsync —
-   it can never dangle) and ``systemctl restart
-   jolt-agent.service`` (polkit ``manage-units`` grant).
+   it can never dangle) and queue ``systemctl --no-block restart
+   jolt-agent.service`` (polkit ``manage-units`` grant). ``--no-block`` is
+   mandatory: a blocking ``systemctl restart`` runs in the service's own
+   cgroup and systemd kills it with SIGTERM (exit -15) before the restart
+   completes, which the old process misreads as a rejected restart and rolls
+   back.
 4. Post-start handshake (30 s budget): the **new** process reads the state
    file at app startup, verifies (running version == target, release dir
    present) and marks it ``ok``. On failure — or when verification never
@@ -862,12 +866,14 @@ class UpgradeManager:
             await asyncio.to_thread(atomic_flip, self._current_link, release_dir)
             await self._prune(protect={release_dir, previous_path})
 
-        self._set_stage("restarting", version=version, detail=f"systemctl restart {AGENT_UNIT}")
+        self._set_stage(
+            "restarting", version=version, detail=f"systemctl --no-block restart {AGENT_UNIT}"
+        )
         result = await self._executor.run(
-            [SYSTEMCTL_BIN, "restart", AGENT_UNIT], timeout=RESTART_TIMEOUT
+            [SYSTEMCTL_BIN, "--no-block", "restart", AGENT_UNIT], timeout=RESTART_TIMEOUT
         )
         if result.returncode != 0:
-            detail = _exec_detail(result, "systemctl restart")
+            detail = _exec_detail(result, "systemctl --no-block restart")
             if same_version_swap and backup_path is not None:
                 await asyncio.to_thread(
                     _swap_canonical_release_sync, canonical_dir, backup_path, release_dir
@@ -1073,7 +1079,7 @@ class UpgradeManager:
             },
         )
         result = await self._executor.run(
-            [SYSTEMCTL_BIN, "restart", AGENT_UNIT], timeout=RESTART_TIMEOUT
+            [SYSTEMCTL_BIN, "--no-block", "restart", AGENT_UNIT], timeout=RESTART_TIMEOUT
         )
         if result.returncode != 0:
             LOGGER.error(

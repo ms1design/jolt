@@ -89,8 +89,9 @@ class FakeExecutor:
         self, command: Sequence[str], *, stdin: str | None = None, timeout: float = EXEC_TIMEOUT
     ) -> ExecResult:
         self.runs.append((list(command), stdin, timeout))
-        if self.watch_path is not None and list(command[:3]) == [
+        if self.watch_path is not None and list(command[:4]) == [
             SYSTEMCTL_BIN,
+            "--no-block",
             "restart",
             AGENT_UNIT,
         ]:
@@ -105,7 +106,10 @@ class FakeExecutor:
         return [command for command, _, _ in self.runs]
 
     def restarted(self) -> bool:
-        return any(call[:3] == [SYSTEMCTL_BIN, "restart", AGENT_UNIT] for call in self.commands())
+        return any(
+            call[:4] == [SYSTEMCTL_BIN, "--no-block", "restart", AGENT_UNIT]
+            for call in self.commands()
+        )
 
 
 def fail_on(needle: str, message: str = "fake failure") -> Callable[[str], ExecResult | None]:
@@ -266,7 +270,9 @@ async def test_staged_swap_success(
 
     # Restart via the polkit-granted unit; agent deps strictly offline, then
     # jetson-stats pinned to the version already paired with jtop.service.
+    # --no-block is required: a blocking client dies in the service cgroup.
     assert executor.restarted()
+    assert [SYSTEMCTL_BIN, "--no-block", "restart", AGENT_UNIT] in executor.commands()
     joined = [" ".join(call) for call in executor.commands()]
     venv_call = next(call for call in executor.commands() if call[1:3] == ["-m", "venv"])
     assert Path(venv_call[0]).is_absolute()
@@ -923,7 +929,7 @@ async def test_same_version_restart_failure_restores_canonical_release(
     marker.write_text("previous release\n")
     atomic_flip(root / "current", live)
     body, sha = pack_release_bytes("1.0.0")
-    executor = FakeExecutor(fail_on("systemctl restart"))
+    executor = FakeExecutor(fail_on("restart jolt-agent.service"))
     async with release_server(body) as url:
         manager = UpgradeManager(state_dir, releases_root=root, executor=executor)
         task = manager.start("1.0.0", url, sha)
@@ -1039,7 +1045,9 @@ async def test_rollback_retries_are_bounded(state_dir: Path, tmp_path: Path) -> 
         assert await manager.boot_handshake() is None
     assert await manager.boot_handshake() == PHASE_FAILED
     restarts = [
-        call for call in executor.commands() if call[:3] == [SYSTEMCTL_BIN, "restart", AGENT_UNIT]
+        call
+        for call in executor.commands()
+        if call[:4] == [SYSTEMCTL_BIN, "--no-block", "restart", AGENT_UNIT]
     ]
     assert len(restarts) == ROLLBACK_MAX_ATTEMPTS
     assert read_upgrade_state(state_dir)["error"]["code"] == "rollback_retry_limit"

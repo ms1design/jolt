@@ -231,7 +231,10 @@ async def wait_idle(manager: UpgradeManager, timeout: float = 10.0) -> None:
 # --------------------------------------------------------------------------
 
 
-async def test_staged_swap_success(state_dir: Path, tmp_path: Path) -> None:
+async def test_staged_swap_success(
+    state_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("jolt_agent.upgrade._installed_jetson_stats_version", lambda: "7.2.2")
     root = tmp_path / "opt"
     old = seed_release(root, "0.9.0")
     atomic_flip(root / "current", old)
@@ -261,14 +264,17 @@ async def test_staged_swap_success(state_dir: Path, tmp_path: Path) -> None:
     assert state["previous"]["path"] == str(old)
     assert state["previous"]["version"] == "0.9.0"
 
-    # Restart via the polkit-granted unit; venv strictly offline.
+    # Restart via the polkit-granted unit; agent deps strictly offline, then
+    # jetson-stats pinned to the version already paired with jtop.service.
     assert executor.restarted()
     joined = [" ".join(call) for call in executor.commands()]
     venv_call = next(call for call in executor.commands() if call[1:3] == ["-m", "venv"])
     assert Path(venv_call[0]).is_absolute()
-    pip_call = next(call for call in joined if "-m pip" in call)
-    assert "--no-index" in pip_call
-    assert "--find-links" in pip_call
+    pip_calls = [call for call in joined if "-m pip" in call]
+    assert len(pip_calls) == 2
+    assert "--no-index" in pip_calls[0]
+    assert "--find-links" in pip_calls[0]
+    assert "jetson-stats==7.2.2" in pip_calls[1]
 
     # Token file untouched and the staging tarball cleaned up.
     assert token_path.read_text() == token_before
@@ -282,6 +288,24 @@ async def test_staged_swap_success(state_dir: Path, tmp_path: Path) -> None:
     assert await verifier.boot_handshake() == PHASE_OK
     assert read_upgrade_state(state_dir)["phase"] == PHASE_OK
     assert (await verifier.status())["result"] == "ok"
+
+
+async def test_staged_swap_jetson_stats_fallback_when_current_missing(
+    state_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("jolt_agent.upgrade._installed_jetson_stats_version", lambda: None)
+    root = tmp_path / "opt"
+    old = seed_release(root, "0.9.0")
+    atomic_flip(root / "current", old)
+    body, sha = pack_release_bytes("1.0.0")
+    executor = FakeExecutor()
+    async with release_server(body) as url:
+        manager = UpgradeManager(state_dir, releases_root=root, executor=executor)
+        task = manager.start("1.0.0", url, sha)
+        assert task is not None
+        await task
+    joined = [" ".join(call) for call in executor.commands()]
+    assert any("jetson-stats>=7.2.0" in call for call in joined)
 
 
 async def test_handshake_ok_marks_state(state_dir: Path, tmp_path: Path) -> None:
@@ -387,6 +411,7 @@ async def test_manifest_digest_mismatch_aborts(state_dir: Path, tmp_path: Path) 
     [
         ("-m venv", "venv_create_failed"),
         ("-m pip", "venv_build_failed"),
+        ("jetson-stats", "venv_build_failed"),
         ("import asyncio", "selfcheck_failed"),  # SELFCHECK_SOURCE marker
     ],
 )

@@ -452,6 +452,90 @@ jtop_case same_version_active 7.2.2 7.2.2 1 0
 # Changed version + active service: restart so the new code is served.
 jtop_case changed_version_active 7.2.2 7.2.1 1 1
 
+# build_venv repair: a self-upgrade-created venv has the jolt-agent console
+# script but lacks jetson-stats; the installer must install it instead of
+# skipping the whole venv build and leaving the agent jtop-less.
+build_venv_case() { # $1=name $2=agent_version_ok(0|1) $3=expect_venv_create(0|1)
+    local name="$1" agent_ok="$2" expect_recreate="$3"
+    local root calls out ok_case=1
+    root="$(new_prefix)/$name"
+    calls="$root/calls"
+    out="$root/out"
+    mkdir -p "$root/bin" "$root/release/venv/bin" "$root/release/wheelhouse"
+    : > "$calls"
+    cat > "$root/bin/python3" <<'SH'
+#!/usr/bin/env bash
+printf 'python3 %s\n' "$*" >> "${FAKE_CALLS:?}"
+exit 0
+SH
+    cat > "$root/release/venv/bin/jolt-agent" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+    cat > "$root/release/venv/bin/python" <<'SH'
+#!/usr/bin/env bash
+if [[ "$*" == *'import jtop'* ]]; then
+    [[ -f "${FAKE_JTOP_MARKER:?}" ]]
+    exit $?
+fi
+if [[ "$*" == *'version("jolt-agent")'* ]]; then
+    exit "${FAKE_AGENT_OK:-0}"
+fi
+exit 0
+SH
+    cat > "$root/release/venv/bin/pip" <<'SH'
+#!/usr/bin/env bash
+printf 'venv-pip %s\n' "$*" >> "${FAKE_CALLS:?}"
+if [[ "$*" == *"jetson-stats"* ]]; then
+    : > "${FAKE_JTOP_MARKER:?}"
+fi
+exit 0
+SH
+    chmod +x "$root/bin/python3" "$root/release/venv/bin/jolt-agent" \
+        "$root/release/venv/bin/python" "$root/release/venv/bin/pip"
+    (
+        # shellcheck disable=SC2030,SC2031
+        export PATH="$root/bin:$PATH"
+        # shellcheck disable=SC2030,SC2031
+        export FAKE_CALLS="$calls"
+        export FAKE_AGENT_OK="$agent_ok"
+        export FAKE_JTOP_MARKER="$root/jtop-installed"
+        # shellcheck disable=SC2034
+        DRY_RUN=0
+        # shellcheck disable=SC2034
+        ARG_VERSION="0.1.9"
+        # shellcheck disable=SC2034
+        RELEASE_DIR="$root/release"
+        # shellcheck disable=SC2034
+        MANIFEST_JSON=""
+        build_venv >"$out" 2>&1
+    )
+    if ! grep -q 'venv-pip install jetson-stats' "$calls"; then
+        ok_case=0
+    fi
+    if (( expect_recreate == 1 )); then
+        grep -q 'python3 -m venv' "$calls" \
+            && grep -q 'venv-pip install --no-index --find-links .* jolt-agent==0.1.9' "$calls" \
+            || ok_case=0
+    else
+        if grep -q 'python3 -m venv' "$calls" \
+            || grep -q 'jolt-agent==0.1.9' "$calls"; then
+            ok_case=0
+        fi
+    fi
+    if grep -q 'jtop not importable' "$out"; then
+        ok_case=0
+    fi
+    if (( ok_case == 1 )); then
+        ok "build_venv repair: $name"
+    else
+        bad "build_venv repair: $name [calls: $(tr '\n' ';' < "$calls")]"
+    fi
+}
+
+build_venv_case agent_present_jtop_missing 0 0
+build_venv_case agent_missing_jtop_missing 1 1
+
 # install_mdns must NOT reload avahi: the agent reloads after HTTP is live.
 mdns_root="$(new_prefix)"
 mkdir -p "$mdns_root/bin"

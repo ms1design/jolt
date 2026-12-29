@@ -68,14 +68,14 @@ jobs:
           # the offline install failed on every target device.
           python -m pip download --dest "$dir" --only-binary=:all: \
             --platform manylinux2014_aarch64 --implementation cp \
-            --abi "${{ matrix.abi }}" 'aiohttp>=3.12,<4'
+            --abi "${{ matrix.abi }}" 'aiohttp>=3.12,<4' 'jetson-stats==7.3.0'
           # Offline resolution guard under the same target interpreter: fail
           # the build if any marker-conditional dependency is missing.
           target="$(mktemp -d)"
           python -m pip install --dry-run --ignore-installed --no-index \
             --find-links "$dir" --only-binary=:all: \
             --platform manylinux2014_aarch64 --target "$target" \
-            'aiohttp>=3.12,<4'
+            'aiohttp>=3.12,<4' 'jetson-stats==7.3.0'
 
       - uses: actions/upload-artifact@v7
         with:

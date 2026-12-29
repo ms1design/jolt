@@ -441,6 +441,36 @@ def _rename_exchange(left: Path, right: Path) -> None:
         raise OSError(err, os.strerror(err), str(left), None, str(right))
 
 
+def _relocate_venv_sync(venv: Path, old_prefix: Path, new_prefix: Path) -> None:
+    """Rewrite console-script/shebang paths after moving a venv directory.
+
+    A same-version reinstall builds its venv in the transient staging dir;
+    moving it to the canonical path must rewrite the absolute interpreter
+    paths in ``venv/bin/*`` and ``pyvenv.cfg`` or systemd ExecStart fails with
+    ``203/EXEC`` (the old shebang points at the vanished staging dir).
+    """
+    old = os.fsencode(str(old_prefix))
+    new = os.fsencode(str(new_prefix))
+    if old == new:
+        return
+    candidates: list[Path] = []
+    bin_dir = venv / "bin"
+    if bin_dir.is_dir():
+        candidates.extend(
+            path for path in bin_dir.iterdir() if path.is_file() and not path.is_symlink()
+        )
+    cfg = venv / "pyvenv.cfg"
+    if cfg.is_file():
+        candidates.append(cfg)
+    for path in candidates:
+        try:
+            payload = path.read_bytes()
+        except OSError:
+            continue
+        if old in payload:
+            path.write_bytes(payload.replace(old, new))
+
+
 def _swap_canonical_release_sync(canonical: Path, staged: Path, backup: Path) -> None:
     """Swap ``staged`` into ``canonical``, preserving old canonical at ``backup``.
 
@@ -448,6 +478,7 @@ def _swap_canonical_release_sync(canonical: Path, staged: Path, backup: Path) ->
     pointing at ``canonical`` never dangles; the old tree is then moved aside
     to ``backup`` (same filesystem).
     """
+    _relocate_venv_sync(staged / "venv", staged, canonical)
     if backup.exists():
         shutil.rmtree(backup)
     try:

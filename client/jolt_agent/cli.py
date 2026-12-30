@@ -306,9 +306,10 @@ async def _start_advertiser(config: AgentConfig) -> MdnsAdvertiser | None:
     except Exception:
         LOGGER.exception("device identity unreadable; mDNS disabled")
         return None
-    # Zero-touch pairing: the bearer token rides the announcement (tk=).
+    # Discovery confirmation: the bearer token rides the announcement (tk=)
+    # and is prefilled into the integration's confirm form.
     # Best-effort — an unreadable token merely drops the record; the
-    # confirm form remains the fallback path in the integration.
+    # confirm form then asks for the token manually.
     try:
         token = await asyncio.to_thread(load_token, config.state_dir) or ""
     except Exception:

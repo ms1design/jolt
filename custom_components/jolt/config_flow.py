@@ -803,7 +803,7 @@ class JetsonConfigFlow(ConfigFlow, domain=DOMAIN):
         token: str,
         identity: Mapping[str, Any],
     ) -> ConfigFlowResult:
-        """Entry creation shared by the manual and confirm paths."""
+        """Entry creation for the discovery confirm path."""
         device_id = str(identity[CONF_DEVICE_ID])
         # Race guard: the entry may have appeared while we validated.
         self._abort_if_unique_id_configured()
@@ -1027,7 +1027,6 @@ class JetsonConfigFlow(ConfigFlow, domain=DOMAIN):
         raw_token = properties.get(TXT_KEY_TOKEN)
         announce_token = raw_token.strip() if isinstance(raw_token, str) else ""
         self._discovery_token = announce_token
-        self._set_confirm_only()
         # The discovered card names the real device: model + host label from
         # the announcement (title_placeholders), echoed on the confirm form.
         name = _discovery_name(properties, discovery_info)
@@ -1040,7 +1039,7 @@ class JetsonConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_zeroconf_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Confirm form: host/port prefilled, token pasted.
+        """Confirm form: host/port prefilled, token prefilled or pasted.
 
         Validation is the user flow's, verbatim; the unique_id stays the TXT
         ``id`` while ``data[device_id]`` carries the canonical identity value

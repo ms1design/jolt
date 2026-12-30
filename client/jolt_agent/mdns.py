@@ -101,7 +101,7 @@ def build_txt_records(
 
     Total wire length (1-byte length prefix per record) never exceeds
     ``TXT_MAX_BYTES`` and no record exceeds ``TXT_MAX_RECORD_BYTES``; an
-    oversized ``board`` is truncated to fit. ``tk`` (zero-touch pairing)
+    oversized ``board`` is truncated to fit. ``tk`` (discovery confirmation)
     carries the bearer token when provided — the announcement is LAN-local
     by nature, and the token gates a monitoring API on the same segment. A
     token too long to fit beside the pairing-critical records even with

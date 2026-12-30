@@ -36,8 +36,8 @@ Please include:
   telemetry, runtime deps limited to the agent's own host.
 - **Auth**: bearer token on every route; token lives `0600` on device,
   rotates with zero downtime; grace window on rotation.
-- **mDNS token exposure**: zero-touch pairing advertises `tk=` in the LAN
-  mDNS TXT records, and the avahi service file
+- **mDNS token exposure**: Home Assistant discovery advertises `tk=` in the
+  LAN mDNS TXT records (prefilled into the user-confirmed discovery modal), and the avahi service file
   (`/etc/avahi/services/jolt.service`) is mode `0644` because `avahi-daemon`
   may run as an unprivileged user — local users and same-segment mDNS
   listeners can read the advertised token. The state-dir token remains `0600`;

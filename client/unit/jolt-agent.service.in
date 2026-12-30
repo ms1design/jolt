@@ -41,7 +41,7 @@ ProtectSystem=strict
 # via `sudo -n tee` — see the sudoers asset).
 # PrivateTmp: writable tempdir under ProtectSystem=strict (deps call
 # tempfile opportunistically). The avahi service file is agent-maintained —
-# re-rendered at every start so the announcement (zero-touch tk) tracks
+# re-rendered at every start so the announcement (discovery tk) tracks
 # the live token.
 # `-` prefixes: DGX Spark lacks the Jetson nvfancontrol conf — missing
 # paths must be skipped, not fail mount namespacing (226/NAMESPACE).

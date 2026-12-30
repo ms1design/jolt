@@ -56,8 +56,8 @@ def test_txt_records_schema() -> None:
     assert not any(record.startswith("tk=") for record in records)  # token optional
 
 
-def test_txt_token_record_zero_touch() -> None:
-    """tk= rides the announcement when the token resolves — zero-touch pairing."""
+def test_txt_token_record_discovery_confirmation() -> None:
+    """tk= rides the announcement when the token resolves — discovery confirmation."""
     token = "test-token-not-real-000"
     records = mdns.build_txt_records(
         device_id=DEVICE_ID,

@@ -141,10 +141,10 @@ CONF_CLUSTER_GROUP = "cluster_group"
 CLUSTER_DEVICE_PREFIX = "jolt_cluster_"
 
 # Zeroconf discovery + options-flow keys -------------------
-# Consumed today: mode/interval/stream_interval, the services
-# scan interval, cluster_group, the reauth token (entry data).
-# Reserved keys round-trip through options even without a consumer yet —
-# the options table ships complete (reserved keys documented for option flows).
+# Every option key round-tripping through the options form is consumed:
+# transport mode/intervals, request timeouts, logging verbosity, telemetry
+# sections, services scan/cadence/ports, LiteLLM connection, cost/FX/energy,
+# updates, cluster membership and the control exposure filters.
 
 # mDNS TXT keys the agent publishes: ``id`` is the discovery
 # identity (unique_id); ``api`` mirrors the SRV port; ``board`` is the
@@ -229,9 +229,9 @@ DEFAULT_MANIFEST_URL = (
 # persists the flag. The join key is ``CONF_CLUSTER_GROUP``.
 CONF_CLUSTER_FORCE_SOLO = "cluster_force_solo"
 
-# Transport advanced — api.py stays
-# constant-driven until a tuning pass consumes these; the current values are
-# the defaults). UI bounds: 1–60 s each.
+# Transport advanced — consumed by api.resolve_request_timeout() for the
+# agent session/LiteLLM requests and by the SSE connect timeout. UI bounds:
+# 1–60 s each.
 CONF_TIMEOUT_CONNECT = "timeout_connect"
 CONF_TIMEOUT_RESPONSE = "timeout_response"
 MIN_REQUEST_TIMEOUT_SECONDS = 1.0
@@ -241,7 +241,8 @@ MAX_REQUEST_TIMEOUT_SECONDS = 60.0
 # (the coordinator clamps the floor; the form only caps absurd values).
 MAX_POLL_INTERVAL_SECONDS = 3600.0
 
-# Logging verbosity knob (pre-provisioned; no consumer yet).
+# Logging verbosity knob — applied to the ``custom_components.jolt`` logger
+# when explicitly stored in the entry options (absent leaves HA logging alone).
 CONF_LOG_LEVEL = "log_level"
 LOG_LEVEL_CHOICES: tuple[str, ...] = (
     "debug",

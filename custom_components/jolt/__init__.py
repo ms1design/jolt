@@ -27,11 +27,11 @@ from homeassistant.helpers.entity import Undefined
 from homeassistant.helpers.restore_state import async_get as async_get_restore_state
 
 from .api import (
-    API_TIMEOUT,
     AgentHttpError,
     AgentPayloadError,
     JetsonApi,
     create_agent_session,
+    resolve_request_timeout,
 )
 from .card_frontend import (
     async_add_card_module,
@@ -44,12 +44,15 @@ from .const import (
     CONF_DEVICE_ID,
     CONF_FX_ENTITY,
     CONF_FX_RATE,
+    CONF_LOG_LEVEL,
     CONF_SERVICES_EXTRA_PORTS,
     CONF_SERVICES_SCAN_ENABLED,
     DEFAULT_COST_TRACKING_ENABLED,
+    DEFAULT_LOG_LEVEL,
     DOMAIN,
     IDENTITY_ENDPOINT,
     ISSUE_ENERGY_PRICE,
+    LOG_LEVEL_CHOICES,
     SERVICES_ENDPOINT,
 )
 from .coordinator import JetsonCoordinator, resolve_interval
@@ -88,6 +91,34 @@ PLATFORMS: list[Platform] = [
 ]
 
 _LOGGER = logging.getLogger(__name__)
+
+_INTEGRATION_LOGGER_NAME: Final = "custom_components.jolt"
+_LOG_LEVELS: Final[dict[str, int]] = {
+    name: logging.getLevelName(name.upper()) for name in LOG_LEVEL_CHOICES
+}
+
+
+def resolve_log_level(options: Mapping[str, Any]) -> int | None:
+    """Resolve the integration logger level from an explicitly stored option.
+
+    Absent keeps Home Assistant's own logger configuration untouched; an
+    unrecognized stored value falls back to the documented ``info`` default.
+    """
+    if CONF_LOG_LEVEL not in options:
+        return None
+    raw = options.get(CONF_LOG_LEVEL)
+    if isinstance(raw, str):
+        level = _LOG_LEVELS.get(raw.strip().lower())
+        if level is not None:
+            return level
+    return _LOG_LEVELS[DEFAULT_LOG_LEVEL]
+
+
+def apply_log_level(options: Mapping[str, Any]) -> None:
+    """Apply the entry's configured verbosity to the integration logger."""
+    level = resolve_log_level(options)
+    if level is not None:
+        logging.getLogger(_INTEGRATION_LOGGER_NAME).setLevel(level)
 
 
 @dataclass(slots=True)
@@ -149,6 +180,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Jetson from a config entry."""
     _mark_setup_ran(hass, entry.entry_id)
+    apply_log_level(entry.options)
     # Clear the applied-capability record and any pending reload on normal
     # unload AND on setup failure / cancellation (HA runs unload callbacks on
     # both), so a failed setup never leaves a signature that suppresses the
@@ -156,7 +188,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(partial(_record_applied_capabilities, hass, entry, None))
     entry.async_on_unload(partial(_cancel_pending_reload, hass, entry.entry_id))
     entry.async_on_unload(partial(_drop_setup_generation, hass, entry.entry_id))
-    session = create_agent_session(hass)
+    session = create_agent_session(hass, timeout=resolve_request_timeout(entry.options))
     api = JetsonApi(
         session=session,
         host=entry.data[CONF_HOST],
@@ -1182,7 +1214,7 @@ async def _refresh_litellm_pricing(
         host=conn.host or entry.data[CONF_HOST],
         port=port,
         key=key,
-        timeout=API_TIMEOUT,
+        timeout=resolve_request_timeout(entry.options),
     )
     if prices is not None:
         entry_host = entry.data.get(CONF_HOST)

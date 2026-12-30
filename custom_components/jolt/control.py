@@ -17,7 +17,7 @@ Three pieces, used by every controllable platform module:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from time import monotonic
 from typing import Any, Final, Protocol, runtime_checkable
@@ -25,6 +25,7 @@ from typing import Any, Final, Protocol, runtime_checkable
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.issue_registry import (
     IssueSeverity,
     async_create_issue,
@@ -38,7 +39,7 @@ from .api import (
     AgentPayloadError,
     JetsonApi,
 )
-from .const import DOMAIN
+from .const import CONF_CONTROLS_DISABLED, CONF_CONTROLS_ENABLE, DOMAIN
 from .coordinator import JetsonCoordinator
 from .entity import JetsonEntity
 
@@ -90,6 +91,73 @@ def offered_controls(capabilities: Mapping[str, Any]) -> frozenset[str]:
         clocked = {"gpu_clock"} if "gpu_clock" in probed else frozenset[str]()
         return BASELINE_CONTROLS | suspended | clocked
     return frozenset(BASELINE_CONTROLS)
+
+
+def controls_enabled(options: Mapping[str, Any]) -> bool:
+    """Whether the entry-level control master switch is on (default true)."""
+    value = options.get(CONF_CONTROLS_ENABLE, True)
+    return value if isinstance(value, bool) else True
+
+
+def control_family_enabled(options: Mapping[str, Any], family: str) -> bool:
+    """Whether one control family is exposed for this entry's options.
+
+    The master ``controls_enable`` switch hides every control entity;
+    ``controls_disabled`` carries the per-family overrides. Stored garbage
+    degrades to "not disabled" (the capability gate still applies).
+    """
+    if not controls_enabled(options):
+        return False
+    raw = options.get(CONF_CONTROLS_DISABLED, ())
+    if not isinstance(raw, (list, tuple, set, frozenset)):
+        return True
+    return not any(isinstance(name, str) and name == family for name in raw)
+
+
+def enabled_controls(
+    capabilities: Mapping[str, Any], options: Mapping[str, Any]
+) -> frozenset[str]:
+    """Capability-offered control families after the entry option filters."""
+    return frozenset(
+        family
+        for family in offered_controls(capabilities)
+        if control_family_enabled(options, family)
+    )
+
+
+def async_purge_control_entities(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    device_id: str,
+    domain: str,
+    *,
+    suffixes: Sequence[str] = (),
+    prefixes: Sequence[str] = (),
+) -> None:
+    """Remove hidden control-entity registry rows for one platform/entry.
+
+    Control platforms build only the entities enabled by the current
+    capabilities/options; a reload after turning a control off would
+    otherwise leave the old registry row behind as an unavailable ghost.
+    Matching is scoped to this device's unique-id prefix and the platform
+    domain, so telemetry entities and cluster-device controls are untouched.
+    """
+    registry = er.async_get(hass)
+    prefix = f"{device_id}-"
+    suffix_set = set(suffixes)
+    prefix_set = tuple(prefixes)
+    for reg_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if (
+            reg_entry.entity_id is None
+            or reg_entry.domain != domain
+            or not (reg_entry.unique_id or "").startswith(prefix)
+        ):
+            continue
+        suffix = (reg_entry.unique_id or "")[len(prefix) :]
+        if suffix in suffix_set or any(
+            suffix == base or suffix.startswith(f"{base}_") for base in prefix_set
+        ):
+            registry.async_remove(reg_entry.entity_id)
 
 
 @dataclass(frozen=True, slots=True)

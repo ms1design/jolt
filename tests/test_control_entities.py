@@ -17,6 +17,7 @@ import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant.common import MockConfigEntry
@@ -27,6 +28,8 @@ from pytest_homeassistant.test_util.aiohttp import (
 from custom_components.jolt import control as control_module
 from custom_components.jolt.const import (
     API_V1_PREFIX,
+    CONF_CONTROLS_DISABLED,
+    CONF_CONTROLS_ENABLE,
     DOMAIN,
     IDENTITY_ENDPOINT,
     SERVICES_OPTIONS_ENDPOINT,
@@ -374,7 +377,10 @@ async def test_spark_monitor_fan_waits_for_first_snapshot() -> None:
         runtime=SimpleNamespace(
             coordinator=coordinator, identity={"capabilities": caps}
         ),
-        entry=SimpleNamespace(async_on_unload=lambda callback: None),
+        entry=SimpleNamespace(
+            async_on_unload=lambda callback: None,
+            options={},
+        ),
         add_entities=added.extend,
         entity_kwargs=entity_kwargs,
     )
@@ -1574,3 +1580,101 @@ async def test_jc_on_boot_toggle_unknown_state_errors_without_post(
     state = _state(hass, entry, "jetson_clocks_on_boot")
     assert state is not None
     assert state.state == "on"
+
+
+# -------------------------------------------------- control option gating --
+
+
+async def test_controls_enable_master_switch_hides_all_control_entities(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Turning Expose controls off removes every control entity."""
+    payload = _payload_with_stats(ORIN_CAPS, {"3d_scaling": 55.0})
+    entry = await _setup_entry(
+        hass,
+        aioclient_mock,
+        status_payload=payload,
+        identity_payload=_identity(ORIN_CAPS),
+        options={**OPTIONS, CONF_CONTROLS_ENABLE: False},
+    )
+    entries = _registry_entries(hass, entry)
+    for suffix in ORIN_CONTROL_SUFFIXES | {"gpu_scaling_3d"}:
+        assert f"{DEVICE_ID}-{suffix}" not in entries
+    # Telemetry sensors are not controls and stay.
+    assert f"{DEVICE_ID}-cpu_utilization" in entries
+
+
+async def test_controls_disabled_hides_only_selected_families(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Disabled controls hide their family; unselected controls stay."""
+    payload = _payload_with_stats(ORIN_CAPS, {"3d_scaling": 55.0})
+    entry = await _setup_entry(
+        hass,
+        aioclient_mock,
+        status_payload=payload,
+        identity_payload=_identity(ORIN_CAPS),
+        options={
+            **OPTIONS,
+            CONF_CONTROLS_DISABLED: [
+                "power",
+                "suspend",
+                "nvpmodel",
+                "jetson_clocks",
+                "fan",
+            ],
+        },
+    )
+    entries = _registry_entries(hass, entry)
+    hidden = {
+        "restart",
+        "shutdown",
+        "suspend",
+        "power_mode",
+        "reboot_required",
+        "jetson_clocks_switch",
+        "jetson_clocks_on_boot",
+        "fan",
+    }
+    for suffix in hidden:
+        assert f"{DEVICE_ID}-{suffix}" not in entries
+    # drop_caches and gpu_scaling_3d were not listed in controls_disabled.
+    assert f"{DEVICE_ID}-drop_cache" in entries
+    assert f"{DEVICE_ID}-gpu_scaling_3d" in entries
+
+
+async def test_controls_disabled_jetson_clocks_keeps_power_controls(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A single disabled family is respected independently of the others."""
+    entry = await _setup_entry(
+        hass,
+        aioclient_mock,
+        status_payload=_payload(ORIN_CAPS),
+        identity_payload=_identity(ORIN_CAPS),
+        options={**OPTIONS, CONF_CONTROLS_DISABLED: ["jetson_clocks"]},
+    )
+    entries = _registry_entries(hass, entry)
+    assert f"{DEVICE_ID}-jetson_clocks_switch" not in entries
+    assert f"{DEVICE_ID}-jetson_clocks_on_boot" not in entries
+    assert f"{DEVICE_ID}-power_mode" in entries
+    assert f"{DEVICE_ID}-restart" in entries
+
+
+async def test_turning_controls_off_on_live_entry_removes_registry_rows(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Saving options with Expose controls off purges the hidden control rows."""
+    entry = await _setup_orin(hass, aioclient_mock)
+    assert f"{DEVICE_ID}-restart" in _registry_entries(hass, entry)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"controls": {CONF_CONTROLS_ENABLE: False}}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    after = _registry_entries(hass, entry)
+    for suffix in ORIN_CONTROL_SUFFIXES:
+        assert f"{DEVICE_ID}-{suffix}" not in after
+    assert f"{DEVICE_ID}-cpu_utilization" in after

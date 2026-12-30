@@ -23,8 +23,9 @@ from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
 from .control import (
     JetsonControlEntity,
     JetsonControlPanel,
+    async_purge_control_entities,
+    enabled_controls,
     get_control_panel,
-    offered_controls,
     resolve_capabilities,
 )
 from .coordinator import JetsonCoordinator
@@ -136,7 +137,21 @@ class PowerButton(JetsonButton):
 
 async def _build(ctx: PlatformContext) -> None:
     """Bind the entry's buttons (capability-gated)."""
-    offered = offered_controls(resolve_capabilities(ctx.runtime))
+    offered = enabled_controls(resolve_capabilities(ctx.runtime), ctx.entry.options)
+    hidden = [
+        suffix
+        for suffix, family in (
+            ("drop_cache", "drop_caches"),
+            ("restart", "power"),
+            ("shutdown", "power"),
+            ("suspend", "suspend"),
+        )
+        if family not in offered
+    ]
+    if hidden:
+        async_purge_control_entities(
+            ctx.hass, ctx.entry, ctx.device_id, "button", suffixes=hidden
+        )
     panel = get_control_panel(ctx.hass, ctx.entry)
     entities: list[JetsonButton] = []
 

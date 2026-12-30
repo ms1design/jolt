@@ -35,7 +35,10 @@ from custom_components.jolt.cluster import (
     parse_cluster_identity,
 )
 from custom_components.jolt.const import (
+    API_V1_PREFIX,
     CONF_CLUSTER_GROUP,
+    CONF_CONTROLS_DISABLED,
+    CONF_CONTROLS_ENABLE,
     CONF_DEVICE_ID,
     DOMAIN,
     EVENTS_ENDPOINT,
@@ -155,6 +158,7 @@ async def setup_host(
     title: str,
     status: dict[str, Any] | None = None,
     entry_id: str | None = None,
+    entry_options: dict[str, Any] | None = None,
 ) -> MockConfigEntry:
     """One loaded Spark entry for the given host/peers."""
     mock_host(aioclient_mock, host, device_id, spark_identity(device_id, peers), status)
@@ -163,7 +167,7 @@ async def setup_host(
         data=entry_data(host, device_id),
         unique_id=device_id,
         title=title,
-        options=dict(OPTIONS),
+        options=dict(entry_options if entry_options is not None else OPTIONS),
         entry_id=entry_id,
     )
     entry.add_to_hass(hass)
@@ -1805,3 +1809,90 @@ def test_cluster_snapshot_equality_and_unrecorded_attrs() -> None:
     assert ClusterCpuUtilizationSensor._unrecorded_attributes == frozenset(
         {"per_member", "min", "max"}
     )
+
+
+# ------------------------------------------ cluster control option gating --
+
+
+async def test_cluster_buttons_respect_controls_enable(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Master controls switch off removes the cluster power buttons."""
+    entry_a = await setup_host(
+        hass,
+        aioclient_mock,
+        host=HOST_A,
+        device_id=DEVICE_ID_A,
+        peers=[HOST_B],
+        title="Spark A",
+        entry_options={**OPTIONS, CONF_CONTROLS_ENABLE: False},
+    )
+    entry_b = await setup_host(
+        hass,
+        aioclient_mock,
+        host=HOST_B,
+        device_id=DEVICE_ID_B,
+        peers=[HOST_A],
+        title="Spark B",
+        entry_options={**OPTIONS, CONF_CONTROLS_ENABLE: False},
+    )
+    group_uuid = async_confirm_cluster(hass, entry_a, entry_b)
+    await hass.async_block_till_done()
+
+    regs = all_registry(hass)
+    assert f"cluster-{group_uuid}-members_online" in regs
+    for suffix in ("restart", "shutdown", "suspend"):
+        assert f"cluster-{group_uuid}-{suffix}" not in regs
+
+
+async def test_cluster_buttons_respect_controls_disabled_and_skip_members(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Disabled controls hide a button only when no member exposes it."""
+    entry_a = await setup_host(
+        hass,
+        aioclient_mock,
+        host=HOST_A,
+        device_id=DEVICE_ID_A,
+        peers=[HOST_B],
+        title="Spark A",
+        entry_options={**OPTIONS, CONF_CONTROLS_DISABLED: ["power", "suspend"]},
+    )
+    entry_b = await setup_host(
+        hass,
+        aioclient_mock,
+        host=HOST_B,
+        device_id=DEVICE_ID_B,
+        peers=[HOST_A],
+        title="Spark B",
+    )
+    group_uuid = async_confirm_cluster(hass, entry_a, entry_b)
+    await hass.async_block_till_done()
+    regs = all_registry(hass)
+    assert f"cluster-{group_uuid}-restart" in regs
+    assert f"cluster-{group_uuid}-shutdown" in regs
+    assert f"cluster-{group_uuid}-suspend" in regs
+
+    # Pressing fans out to entry_b only; entry_a (power disabled) is skipped.
+    aioclient_mock.post(
+        f"http://{HOST_B}:{PORT}{API_V1_PREFIX}/control/power",
+        status=202,
+        json={"accepted": True, "control": "power", "request_id": None},
+    )
+    restart = regs[f"cluster-{group_uuid}-restart"]
+    assert restart.entity_id is not None
+    await hass.services.async_call(
+        "button", "press", {"entity_id": restart.entity_id}, blocking=True
+    )
+    power_posts = [
+        str(url)
+        for method, url, _body, _headers in aioclient_mock.mock_calls
+        if method.upper() == "POST" and str(url).endswith("/control/power")
+    ]
+    assert power_posts == [f"http://{HOST_B}:{PORT}{API_V1_PREFIX}/control/power"]
+    state = hass.states.get(restart.entity_id)
+    assert state is not None
+    assert state.attributes["members"] == {
+        "Spark A": {"status": "skipped"},
+        "Spark B": {"status": "confirmed"},
+    }

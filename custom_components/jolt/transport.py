@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from .api import AgentPayloadError
+from .api import AgentPayloadError, resolve_connect_timeout
 
 if TYPE_CHECKING:
     import aiohttp
@@ -319,4 +319,5 @@ def create_transport(
         identity_refresh=identity_refresh,
         options_refresh=options_refresh,
         sections=sections or None,
+        connect_timeout=resolve_connect_timeout(entry.options),
     )

@@ -33,10 +33,11 @@ from .control import (
     JetsonControlPanel,
     NvpModelMode,
     PendingControl,
+    async_purge_control_entities,
+    enabled_controls,
     get_control_panel,
     gpu_clock_presets,
     nvpmodel_modes,
-    offered_controls,
     resolve_capabilities,
 )
 from .coordinator import JetsonCoordinator
@@ -277,7 +278,19 @@ class GpuClockSelect(JetsonControlEntity, SelectEntity):
 async def _build(ctx: PlatformContext) -> None:
     """Build the selects (capability-gated)."""
     capabilities = resolve_capabilities(ctx.runtime)
-    offered = offered_controls(capabilities)
+    offered = enabled_controls(capabilities, ctx.entry.options)
+    hidden = [
+        suffix
+        for suffix, family in (
+            ("power_mode", "nvpmodel"),
+            ("gpu_clock", "gpu_clock"),
+        )
+        if family not in offered
+    ]
+    if hidden:
+        async_purge_control_entities(
+            ctx.hass, ctx.entry, ctx.device_id, "select", suffixes=hidden
+        )
     panel = get_control_panel(ctx.hass, ctx.entry)
     entities: list[SelectEntity] = []
 

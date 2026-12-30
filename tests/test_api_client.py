@@ -19,8 +19,15 @@ from custom_components.jolt.api import (
     AgentHttpError,
     AgentPayloadError,
     JetsonApi,
+    resolve_connect_timeout,
+    resolve_request_timeout,
 )
-from custom_components.jolt.const import CONF_MODE, MODE_POLL
+from custom_components.jolt.const import (
+    CONF_MODE,
+    CONF_TIMEOUT_CONNECT,
+    CONF_TIMEOUT_RESPONSE,
+    MODE_POLL,
+)
 from custom_components.jolt.transport_poll import PollTransport
 from tests.helpers import DEVICE_ID, ENTRY_DATA
 
@@ -186,3 +193,25 @@ async def test_problem_message_carries_detail(
     )
     with pytest.raises(AgentHttpError, match="control busy"):
         await api.post_control("gpu_clock", {"value": 1})
+
+
+@pytest.mark.parametrize(
+    ("options", "connect", "total"),
+    [
+        ({}, 5.0, 10.0),
+        ({CONF_TIMEOUT_CONNECT: 12, CONF_TIMEOUT_RESPONSE: 25}, 12.0, 25.0),
+        ({CONF_TIMEOUT_CONNECT: 0.5, CONF_TIMEOUT_RESPONSE: 120}, 1.0, 60.0),
+        ({CONF_TIMEOUT_CONNECT: "abc", CONF_TIMEOUT_RESPONSE: float("nan")}, 5.0, 10.0),
+        ({CONF_TIMEOUT_CONNECT: float("inf"), CONF_TIMEOUT_RESPONSE: None}, 5.0, 10.0),
+    ],
+)
+def test_resolve_request_timeout_clamps_options(
+    options: dict,
+    connect: float,
+    total: float,
+) -> None:
+    """Timeout options resolve with the documented 1–60 s clamp."""
+    timeout = resolve_request_timeout(options)
+    assert timeout.connect == connect
+    assert timeout.total == total
+    assert resolve_connect_timeout(options) == connect

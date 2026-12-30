@@ -3,6 +3,6 @@ changelog:
     labels:
       - skip-changelog
   categories:
-    - title: What's Changed
+    - title: Other Changes
       labels:
         - "*"

@@ -149,7 +149,7 @@ CLUSTER_DEVICE_PREFIX = "jolt_cluster_"
 # mDNS TXT keys the agent publishes: ``id`` is the discovery
 # identity (unique_id); ``api`` mirrors the SRV port; ``board`` is the
 # device model string for the discovery card; ``tk`` is the bearer token
-# for zero-touch pairing (absent ⇒ confirm form).
+# prefilled into the confirm form (absent ⇒ token required in the form).
 TXT_KEY_ID = "id"
 TXT_KEY_API = "api"
 TXT_KEY_BOARD = "board"

@@ -141,7 +141,7 @@ Restart HA, the devices are automatically detected. The dashboard cards ship wit
 
 ### Adding new device
 
-If you already installed the [Jolt Integration in Home Assistant and the Jolt Agent](#quickstart) on the device, it should be automatically detected in your Home Assistant at <b>Settings</b> → <b>Devices & services</b> page — pairing is zero-touch: the token rides the LAN-local announcement, so the entry is created without any input. 
+If you already installed the [Jolt Integration in Home Assistant and the Jolt Agent](#quickstart) on the device, it should be automatically detected in your Home Assistant at <b>Settings</b> → <b>Devices & services</b> page — discovery always opens a confirmation modal showing the discovered device: the token rides the LAN-local announcement and is prefilled, so you only need to confirm to add the entry. 
 
 If you want to add a device to your fleet manually (or re-pair after a token rotation), open <b>Settings</b> → <b>Devices &amp; services</b> → <b>Add integration</b> → <b>Jolt</b> and paste the token from <code>jolt-agent token --show</code>:
 
@@ -321,7 +321,7 @@ curl -fsSL https://raw.githubusercontent.com/ms1design/jolt/main/client/install.
 
 ## Security
 
-- Bearer-token auth on every route; tokens live `0600` on device, rotate with zero downtime, and pair zero-touch via the LAN-local announcement (manual entry remains a fallback). LAN-only by design: no cloud round-trips, no analytics, no external dependencies at runtime beyond the agent's own host.
+- Bearer-token auth on every route; tokens live `0600` on device, rotate with zero downtime, and discovery prefills the LAN-local announcement token into a confirmation modal before adding the device (manual entry remains a fallback). LAN-only by design: no cloud round-trips, no analytics, no external dependencies at runtime beyond the agent's own host.
 - The integration is a consumer of one LAN API; least-surprise HTTP with timeouts and retry-with-backoff, failures surfaced as entity states and log entries — never silent zeros.
 - Vulnerabilities: [SECURITY.md](SECURITY.md) — private disclosure via GitHub, supported versions, and what to include in a report.
 

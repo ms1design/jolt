@@ -25,7 +25,7 @@ flowchart LR
 - The agent reads hardware through `jtop.service` on Jetson or `/proc` + `nvidia-smi` on DGX Spark. It serves REST and SSE on **8720/tcp** and runs privileged controls through installer-owned sudoers/polkit helpers.
 - Each host gets one config entry. Device identity comes from the device-tree serial or a persisted UUID and becomes the entry's `unique_id`.
 - Discovery uses mDNS (`_jolt._tcp`) on **5353/udp**. Manual add works the same way. Allow both `5353/udp` and `8720/tcp` through the firewall, and keep device and Home Assistant on the same L2 subnet.
-- The announcement carries a short token (`tk=`) for zero-touch pairing inside a 200-byte TXT budget. Rotate with `jolt-agent token --rotate`; the old token remains valid for 10 minutes so Home Assistant can re-authenticate cleanly.
+- The announcement carries a short token (`tk=`) inside a 200-byte TXT budget; Home Assistant prefills it into the discovery confirmation modal so the user only has to confirm the discovered device before an entry is created. Rotate with `jolt-agent token --rotate`; the old token remains valid for 10 minutes so Home Assistant can re-authenticate cleanly.
 
 ## Telemetry
 

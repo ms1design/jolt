@@ -761,7 +761,9 @@ def test_markdown_images_are_single_theme_safe_variants() -> None:
     """Legacy HACS' bundled markdown renderer does not allow <picture>/<source>
     and escapes both tags as text; GitHub's #gh-*-mode-only fragments are also
     ignored by the Marketplace. Use single dark UI captures everywhere and a
-    single theme-adaptive SVG logo so every renderer shows exactly one image."""
+    single static, theme-safe SVG logo (light glyphs with a dark rim) so every
+    renderer shows exactly one image and iOS WebKit never relies on
+    ``prefers-color-scheme`` inside an ``<img>`` SVG."""
     docs = [REPO_ROOT / "README.md", *sorted((REPO_ROOT / "docs").glob("*.md"))]
     image_src = re.compile(r'<img[^>]+src="([^"]+)"')
     for path in docs:
@@ -781,8 +783,9 @@ def test_markdown_images_are_single_theme_safe_variants() -> None:
     adaptive = (
         REPO_ROOT / "frontend" / "src" / "assets" / "logo" / "jolt_logo_adaptive.svg"
     ).read_text(encoding="utf-8")
-    assert "prefers-color-scheme: dark" in adaptive
-    assert "jolt-fg-fill" in adaptive and "jolt-fg-stroke" in adaptive
+    assert "prefers-color-scheme" not in adaptive
+    assert 'id="outline"' in adaptive and 'id="foreground"' in adaptive
+    assert "#111111" in adaptive and "#ffffff" in adaptive and "#ffeb0a" in adaptive
 
 
 def test_github_validate_marketplace_ready() -> None:

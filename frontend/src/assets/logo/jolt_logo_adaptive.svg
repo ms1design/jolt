@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg width="800" height="480" xmlns="http://www.w3.org/2000/svg">
-  <title opacity="0.33">jolt</title>
-  <style>
-    .jolt-fg-fill { fill: #000000; }
-    .jolt-fg-stroke { stroke: #000000; }
-    @media (prefers-color-scheme: dark) {
-      .jolt-fg-fill { fill: #ffffff; }
-      .jolt-fg-stroke { stroke: #ffffff; }
-    }
-  </style>
-  <g class="layer">
-    <title opacity="0.33">Jolt</title>
-    <g id="logo" transform="translate(-4.57218 23.514) matrix(1.74764 0 0 1.74764 -1149.4 -96.63)">
-      <path fill="#ffeb0a" stroke="null" stroke-width="0" stroke-dasharray="null" stroke-linejoin="null" stroke-linecap="null" stroke-opacity="null" d="m782.171 81.684-64.261 90.73h46.551l-14.376 46.894c-2.453 4.85-8.443 11.467-18.997 10.44-10.554-1.027-15.46-8.215-11.81-26.185h-28.923c-9.299 37.366 18.712 53.754 34.572 54.153 15.86.4 37.024-.3 51.685-25.743l28.41-90.878h-36.796l13.945-59.411z" id="svg_37" fill-opacity="1"/>
-      <path class="jolt-fg-stroke" fill="none" stroke-width="26" stroke-dasharray="null" stroke-linejoin="null" stroke-linecap="null" stroke-opacity="1" d="M820.783 196.704c0-23.466 17.761-42.473 39.69-42.473 21.928 0 39.69 19.007 39.69 42.473 0 23.466-17.762 42.473-39.69 42.473-21.929 0-39.69-19.007-39.69-42.473z" id="svg_38"/>
-      <path class="jolt-fg-fill" stroke-width="0" stroke-dasharray="null" stroke-linejoin="null" stroke-linecap="null" stroke-opacity="1" d="M932.776 140.454h26.206v82.65l-12.902 8.064h61.484v22.376h-75.393l.605-113.09z" id="svg_39"/>
-      <path class="jolt-fg-fill" stroke-width="0" stroke-dasharray="null" stroke-linejoin="null" stroke-linecap="null" stroke-opacity="1" d="M993.02,139.72 L1084.62,139.72 L1084.62,161.97 L1041.05,161.97 L1051.86,169.45 L1051.86,253.77 L1025.57,253.77 L1025.57,161.97 L993.02,161.97 L993.02,139.72 z" id="svg_40"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480" role="img" aria-labelledby="jolt-title">
+  <title id="jolt-title">Jolt</title>
+  <g id="logo" transform="translate(-4.57218 23.514) matrix(1.74764 0 0 1.74764 -1149.4 -96.63)">
+    <!-- Static contrast treatment: light glyphs with a dark rim stay legible
+         on both light and dark backgrounds without relying on CSS color-scheme
+         detection inside an <img> SVG (unreliable in older WebKit/iOS). -->
+    <g id="outline" fill="#111111" stroke="#111111" stroke-linejoin="round">
+      <path stroke-width="18" d="m782.171 81.684-64.261 90.73h46.551l-14.376 46.894c-2.453 4.85-8.443 11.467-18.997 10.44-10.554-1.027-15.46-8.215-11.81-26.185h-28.923c-9.299 37.366 18.712 53.754 34.572 54.153 15.86.4 37.024-.3 51.685-25.743l28.41-90.878h-36.796l13.945-59.411z"/>
+      <path fill="none" stroke-width="44" d="M820.783 196.704c0-23.466 17.761-42.473 39.69-42.473 21.928 0 39.69 19.007 39.69 42.473 0 23.466-17.762 42.473-39.69 42.473-21.929 0-39.69-19.007-39.69-42.473z"/>
+      <path stroke-width="18" d="M932.776 140.454h26.206v82.65l-12.902 8.064h61.484v22.376h-75.393l.605-113.09z"/>
+      <path stroke-width="18" d="M993.02,139.72 L1084.62,139.72 L1084.62,161.97 L1041.05,161.97 L1051.86,169.45 L1051.86,253.77 L1025.57,253.77 L1025.57,161.97 L993.02,161.97 L993.02,139.72 z"/>
+    </g>
+    <g id="foreground">
+      <path fill="#ffeb0a" d="m782.171 81.684-64.261 90.73h46.551l-14.376 46.894c-2.453 4.85-8.443 11.467-18.997 10.44-10.554-1.027-15.46-8.215-11.81-26.185h-28.923c-9.299 37.366 18.712 53.754 34.572 54.153 15.86.4 37.024-.3 51.685-25.743l28.41-90.878h-36.796l13.945-59.411z"/>
+      <path fill="none" stroke="#ffffff" stroke-width="26" d="M820.783 196.704c0-23.466 17.761-42.473 39.69-42.473 21.928 0 39.69 19.007 39.69 42.473 0 23.466-17.762 42.473-39.69 42.473-21.929 0-39.69-19.007-39.69-42.473z"/>
+      <path fill="#ffffff" d="M932.776 140.454h26.206v82.65l-12.902 8.064h61.484v22.376h-75.393l.605-113.09z"/>
+      <path fill="#ffffff" d="M993.02,139.72 L1084.62,139.72 L1084.62,161.97 L1041.05,161.97 L1051.86,169.45 L1051.86,253.77 L1025.57,253.77 L1025.57,161.97 L993.02,161.97 L993.02,139.72 z"/>
     </g>
   </g>
 </svg>

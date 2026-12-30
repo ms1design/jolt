@@ -35,7 +35,7 @@ from . import JetsonRuntimeData
 from .control import (
     JetsonControlEntity,
     async_purge_control_entities,
-    controls_enabled,
+    control_family_enabled,
     get_control_panel,
     resolve_capabilities,
 )
@@ -106,9 +106,7 @@ def _add_scaling_entity(ctx: PlatformContext) -> None:
 
 async def _build(ctx: PlatformContext) -> None:
     """Build the Ⓓ GPU-scaling number (capability + telemetry gated)."""
-    if not _gpu_scaling_offered(resolve_capabilities(ctx.runtime)) or not (
-        controls_enabled(ctx.entry.options)
-    ):
+    if not control_family_enabled(ctx.entry.options, GPU_SCALING_CONTROL):
         async_purge_control_entities(
             ctx.hass,
             ctx.entry,
@@ -116,6 +114,8 @@ async def _build(ctx: PlatformContext) -> None:
             "number",
             suffixes=("gpu_scaling_3d",),
         )
+        return
+    if not _gpu_scaling_offered(resolve_capabilities(ctx.runtime)):
         return
     after_snapshot(
         ctx,

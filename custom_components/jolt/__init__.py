@@ -48,7 +48,6 @@ from .const import (
     CONF_SERVICES_EXTRA_PORTS,
     CONF_SERVICES_SCAN_ENABLED,
     DEFAULT_COST_TRACKING_ENABLED,
-    DEFAULT_LOG_LEVEL,
     DOMAIN,
     IDENTITY_ENDPOINT,
     ISSUE_ENERGY_PRICE,
@@ -96,29 +95,69 @@ _INTEGRATION_LOGGER_NAME: Final = "custom_components.jolt"
 _LOG_LEVELS: Final[dict[str, int]] = {
     name: logging.getLevelName(name.upper()) for name in LOG_LEVEL_CHOICES
 }
+_LOG_LEVELS_KEY: Final = "_log_levels"
+_LOG_LEVEL_BASELINE_KEY: Final = "_log_level_baseline"
+_UNSET: Final = object()
 
 
 def resolve_log_level(options: Mapping[str, Any]) -> int | None:
     """Resolve the integration logger level from an explicitly stored option.
 
-    Absent keeps Home Assistant's own logger configuration untouched; an
-    unrecognized stored value falls back to the documented ``info`` default.
+    Absent or unrecognized values keep Home Assistant's own logger
+    configuration untouched (the options form only admits known choices).
     """
-    if CONF_LOG_LEVEL not in options:
-        return None
     raw = options.get(CONF_LOG_LEVEL)
-    if isinstance(raw, str):
-        level = _LOG_LEVELS.get(raw.strip().lower())
-        if level is not None:
-            return level
-    return _LOG_LEVELS[DEFAULT_LOG_LEVEL]
+    if not isinstance(raw, str):
+        return None
+    return _LOG_LEVELS.get(raw.strip().lower())
 
 
-def apply_log_level(options: Mapping[str, Any]) -> None:
-    """Apply the entry's configured verbosity to the integration logger."""
-    level = resolve_log_level(options)
-    if level is not None:
-        logging.getLogger(_INTEGRATION_LOGGER_NAME).setLevel(level)
+def _sync_integration_log_level(hass: HomeAssistant) -> None:
+    """Apply the most-verbose loaded-entry level; restore baseline when none.
+
+    ``custom_components.jolt`` is a process-global logger while the option is
+    stored per config entry: the effective level is the lowest (most verbose)
+    explicit level across loaded entries, and removing the last override
+    restores whatever level Home Assistant had before the integration touched
+    it.
+    """
+    store: dict[str, Any] = hass.data.setdefault(DOMAIN, {})
+    levels = store.get(_LOG_LEVELS_KEY)
+    if not isinstance(levels, dict):
+        levels = {}
+    logger = logging.getLogger(_INTEGRATION_LOGGER_NAME)
+    if levels:
+        if _LOG_LEVEL_BASELINE_KEY not in store:
+            store[_LOG_LEVEL_BASELINE_KEY] = logger.level
+        logger.setLevel(min(levels.values()))
+        return
+    baseline = store.pop(_LOG_LEVEL_BASELINE_KEY, _UNSET)
+    if baseline is not _UNSET:
+        logger.setLevel(baseline)
+
+
+def apply_log_level(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Record this entry's explicit log level and recompute the logger level."""
+    store: dict[str, Any] = hass.data.setdefault(DOMAIN, {})
+    levels = store.get(_LOG_LEVELS_KEY)
+    if not isinstance(levels, dict):
+        levels = {}
+        store[_LOG_LEVELS_KEY] = levels
+    level = resolve_log_level(entry.options)
+    if level is None:
+        levels.pop(entry.entry_id, None)
+    else:
+        levels[entry.entry_id] = level
+    _sync_integration_log_level(hass)
+
+
+def release_log_level(hass: HomeAssistant, entry_id: str) -> None:
+    """Drop an unloaded entry's override and restore/recompute the level."""
+    store: dict[str, Any] = hass.data.setdefault(DOMAIN, {})
+    levels = store.get(_LOG_LEVELS_KEY)
+    if isinstance(levels, dict):
+        levels.pop(entry_id, None)
+    _sync_integration_log_level(hass)
 
 
 @dataclass(slots=True)
@@ -130,6 +169,7 @@ class JetsonRuntimeData:
     port: int
     token: str
     device_id: str
+    request_timeout: aiohttp.ClientTimeout
     coordinator: JetsonCoordinator
     # Live identity mapping (GET /api/v1/identity at setup, refreshed and
     # mutated in place on notices/hello) feeding the device registry and live
@@ -180,7 +220,8 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Jetson from a config entry."""
     _mark_setup_ran(hass, entry.entry_id)
-    apply_log_level(entry.options)
+    apply_log_level(hass, entry)
+    entry.async_on_unload(partial(release_log_level, hass, entry.entry_id))
     # Clear the applied-capability record and any pending reload on normal
     # unload AND on setup failure / cancellation (HA runs unload callbacks on
     # both), so a failed setup never leaves a signature that suppresses the
@@ -188,12 +229,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(partial(_record_applied_capabilities, hass, entry, None))
     entry.async_on_unload(partial(_cancel_pending_reload, hass, entry.entry_id))
     entry.async_on_unload(partial(_drop_setup_generation, hass, entry.entry_id))
-    session = create_agent_session(hass, timeout=resolve_request_timeout(entry.options))
+    request_timeout = resolve_request_timeout(entry.options)
+    session = create_agent_session(hass)
     api = JetsonApi(
         session=session,
         host=entry.data[CONF_HOST],
         port=entry.data[CONF_PORT],
         token=entry.data[CONF_TOKEN],
+        timeout=request_timeout,
     )
     identity = await _async_fetch_identity(api)
     # Capture the capabilities the platforms below are built against
@@ -221,6 +264,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         port=entry.data[CONF_PORT],
         token=entry.data[CONF_TOKEN],
         device_id=entry.data[CONF_DEVICE_ID],
+        request_timeout=request_timeout,
         coordinator=coordinator,
         identity=identity,
     )

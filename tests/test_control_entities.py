@@ -1678,3 +1678,66 @@ async def test_turning_controls_off_on_live_entry_removes_registry_rows(
     for suffix in ORIN_CONTROL_SUFFIXES:
         assert f"{DEVICE_ID}-{suffix}" not in after
     assert f"{DEVICE_ID}-cpu_utilization" in after
+
+
+async def test_offline_setup_preserves_seeded_control_registry_rows(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A failed identity/status startup must not purge existing control rows."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=dict(ENTRY_DATA),
+        unique_id=DEVICE_ID,
+        title="Offline test",
+        options=dict(OPTIONS),
+    )
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    seeded = [
+        ("button", "drop_cache"),
+        ("button", "restart"),
+        ("button", "shutdown"),
+        ("button", "suspend"),
+        ("select", "power_mode"),
+        ("select", "gpu_clock"),
+        ("switch", "jetson_clocks_switch"),
+        ("switch", "jetson_clocks_on_boot"),
+        ("number", "gpu_scaling_3d"),
+        ("binary_sensor", "reboot_required"),
+        ("fan", "fan"),
+    ]
+    entity_ids: dict[str, str] = {}
+    for domain, suffix in seeded:
+        reg = registry.async_get_or_create(
+            domain, DOMAIN, f"{DEVICE_ID}-{suffix}", config_entry=entry
+        )
+        assert reg.entity_id is not None
+        entity_ids[f"{domain}:{suffix}"] = reg.entity_id
+
+    aioclient_mock.get(agent_url(IDENTITY_ENDPOINT), status=503)
+    aioclient_mock.get(STATUS_URL, status=503)
+    aioclient_mock.get(agent_url(f"{API_V1_PREFIX}/services"), status=503)
+    aioclient_mock.get(agent_url(f"{API_V1_PREFIX}/services?metrics=1"), status=503)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+    for key, entity_id in entity_ids.items():
+        assert registry.async_get(entity_id) is not None, f"{key} was purged"
+
+
+async def test_gpu_scaling_3d_honors_controls_disabled(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The writable GPU-scaling control can be disabled per family."""
+    payload = _payload_with_stats(ORIN_CAPS, {"3d_scaling": 55.0})
+    entry = await _setup_entry(
+        hass,
+        aioclient_mock,
+        status_payload=payload,
+        identity_payload=_identity(ORIN_CAPS),
+        options={**OPTIONS, CONF_CONTROLS_DISABLED: ["gpu_scaling_3d"]},
+    )
+    entries = _registry_entries(hass, entry)
+    assert f"{DEVICE_ID}-gpu_scaling_3d" not in entries
+    assert f"{DEVICE_ID}-drop_cache" in entries

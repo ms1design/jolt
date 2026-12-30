@@ -30,6 +30,7 @@ from .control import (
     JetsonControlEntity,
     JetsonControlPanel,
     async_purge_control_entities,
+    control_family_enabled,
     enabled_controls,
     get_control_panel,
     resolve_capabilities,
@@ -241,6 +242,7 @@ async def _async_fetch_boot_flag(runtime: JetsonRuntimeData) -> bool | None:
         host=runtime.host,
         port=runtime.port,
         token=runtime.token,
+        timeout=runtime.request_timeout,
     )
     try:
         payload = await api.get_control_state("jetson_clocks")
@@ -335,13 +337,14 @@ async def _build(ctx: PlatformContext) -> None:
     """Build the JetsonClocks switches (capability-gated)."""
     capabilities = resolve_capabilities(ctx.runtime)
     if "jetson_clocks" not in enabled_controls(capabilities, ctx.entry.options):
-        async_purge_control_entities(
-            ctx.hass,
-            ctx.entry,
-            ctx.device_id,
-            "switch",
-            suffixes=("jetson_clocks_switch", "jetson_clocks_on_boot"),
-        )
+        if not control_family_enabled(ctx.entry.options, "jetson_clocks"):
+            async_purge_control_entities(
+                ctx.hass,
+                ctx.entry,
+                ctx.device_id,
+                "switch",
+                suffixes=("jetson_clocks_switch", "jetson_clocks_on_boot"),
+            )
         return
     panel = get_control_panel(ctx.hass, ctx.entry)
     boot_switch = JetsonClocksOnBootSwitch(

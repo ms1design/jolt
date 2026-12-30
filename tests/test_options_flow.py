@@ -756,22 +756,9 @@ async def test_options_save_huge_port_does_not_raise(
 
 
 async def test_options_timeout_and_log_level_apply_on_reload(
-    hass: HomeAssistant,
-    aioclient_mock: AiohttpClientMocker,
-    monkeypatch: pytest.MonkeyPatch,
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
     """Configured timeouts and log level reach the live runtime after save."""
-    from custom_components.jolt import api as api_module
-
-    captured: list[Any] = []
-    real_create = api_module.async_create_clientsession
-
-    def _capture(hass: HomeAssistant, *args: Any, **kwargs: Any) -> Any:
-        if "timeout" in kwargs:
-            captured.append(kwargs["timeout"])
-        return real_create(hass, *args, **kwargs)
-
-    monkeypatch.setattr(api_module, "async_create_clientsession", _capture)
     mock_agent(aioclient_mock)
     aioclient_mock.get(STATUS_URL, json=valid_status_payload())
     entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA, unique_id=DEVICE_ID)
@@ -798,9 +785,10 @@ async def test_options_timeout_and_log_level_apply_on_reload(
         await hass.async_block_till_done()
 
         assert entry.state is ConfigEntryState.LOADED
-        timeout = captured[-1]
+        timeout = entry.runtime_data.request_timeout
         assert timeout.connect == 12.0
         assert timeout.total == 25.0
+        assert entry.runtime_data.coordinator.transport._connect_timeout == 12.0  # noqa: SLF001
         assert logger.level == logging.DEBUG
     finally:
         logger.setLevel(previous_level)

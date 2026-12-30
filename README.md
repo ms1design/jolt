@@ -10,7 +10,6 @@
   <a href="https://github.com/ms1design/jolt/releases"><img src="https://img.shields.io/github/v/release/ms1design/jolt?include_prereleases&label=release&color=2ea043" alt="Release"></a>
   <a href="https://github.com/ms1design/jolt/actions/workflows/ci.yml"><img src="https://github.com/ms1design/jolt/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/ms1design/jolt/actions/workflows/validate.yml"><img src="https://github.com/ms1design/jolt/actions/workflows/validate.yml/badge.svg?branch=main" alt="Validate"></a>
-  <a href="https://pypi.org/project/jolt-agent/"><img src="https://img.shields.io/pypi/v/jolt-agent" alt="PyPI"></a>
   <img src="https://img.shields.io/badge/license-MIT%20%C2%B7%20AGPL--3.0-blue" alt="License: MIT · AGPL-3.0">
   <img src="https://img.shields.io/badge/platform-Jetson%20%C2%B7%20DGX%20Spark-76b900" alt="Platforms: Jetson and DGX Spark">
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.12-41bdf5" alt="Home Assistant 2026.12">

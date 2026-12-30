@@ -6,7 +6,10 @@ Four surfaces, one file (HA convention — the options flow lives here):
 - ``async_step_zeroconf`` — mDNS discovery confirm-form:
   the TXT ``id`` is the device identity, an already-configured id takes the
   authenticated IP-change update path, and a second in-progress flow for the
-  same id dedupes through :meth:`JetsonConfigFlow.is_matching`;
+  same id dedupes through :meth:`JetsonConfigFlow.is_matching`. Every new
+  announcement opens the confirmation modal first; an announced ``tk`` is
+  only prefilled into the form and never creates an entry without user
+  confirmation;
 - ``async_step_reauth`` — token-only reauth (``SOURCE_REAUTH``), triggered
   by the 401 hook and rotation-grace expiry ;
 - :class:`JetsonOptionsFlowHandler` — the contract tables: Default
@@ -196,13 +199,21 @@ def build_entry_title(identity: Mapping[str, Any], device_id: str) -> str:
     return f"Jetson {id8}"
 
 
-def _zeroconf_schema(host: str, port: int) -> vol.Schema:
-    """The discovery confirm form: prefilled address + secret token."""
+def _zeroconf_schema(host: str, port: int, token: str | None = None) -> vol.Schema:
+    """The discovery confirm form: prefilled address + secret token.
+
+    When the announcement carried a ``tk`` token it is prefilled into the
+    secret field so the user only needs to confirm the modal; the entry is
+    still created only after that submit.
+    """
+    token_field: Any = (
+        vol.Required(CONF_TOKEN, default=token) if token else vol.Required(CONF_TOKEN)
+    )
     return vol.Schema(
         {
             vol.Required(CONF_HOST, default=host): str,
             vol.Required(CONF_PORT, default=port): vol.Coerce(int),
-            vol.Required(CONF_TOKEN): _secret_text(),
+            token_field: _secret_text(),
         }
     )
 
@@ -783,6 +794,7 @@ class JetsonConfigFlow(ConfigFlow, domain=DOMAIN):
     _discovery_host: str = ""
     _discovery_port: int = DEFAULT_PORT
     _discovery_name: str = ""
+    _discovery_token: str = ""
 
     def _entry_from_identity(
         self,
@@ -791,7 +803,7 @@ class JetsonConfigFlow(ConfigFlow, domain=DOMAIN):
         token: str,
         identity: Mapping[str, Any],
     ) -> ConfigFlowResult:
-        """Entry creation shared by manual, confirm and zero-touch paths."""
+        """Entry creation shared by the manual and confirm paths."""
         device_id = str(identity[CONF_DEVICE_ID])
         # Race guard: the entry may have appeared while we validated.
         self._abort_if_unique_id_configured()
@@ -1006,18 +1018,15 @@ class JetsonConfigFlow(ConfigFlow, domain=DOMAIN):
         if self.hass.config_entries.flow.async_has_matching_flow(self):
             return self.async_abort(reason="already_in_progress")
 
-        # Zero-touch pairing: a token on the announcement (``tk`` TXT) is
-        # validated exactly like the confirm form; on success the entry is
-        # created WITHOUT any user interaction. Any validation failure —
-        # or a token-less announcement — falls through to the confirm form.
+        # Always show the confirm step before creating a discovered entry:
+        # an mDNS announcement is unauthenticated network input, so it must
+        # never auto-create a config entry (and receive stored LiteLLM
+        # credentials) without the user accepting it. Keep an announced
+        # ``tk`` token in the flow and prefill the secret field — the user
+        # confirms the discovered card with one click instead of pasting it.
         raw_token = properties.get(TXT_KEY_TOKEN)
         announce_token = raw_token.strip() if isinstance(raw_token, str) else ""
-        if announce_token:
-            identity, error = await self._async_validate(host, port, announce_token)
-            if error is None:
-                assert identity is not None
-                return self._entry_from_identity(host, port, announce_token, identity)
-
+        self._discovery_token = announce_token
         self._set_confirm_only()
         # The discovered card names the real device: model + host label from
         # the announcement (title_placeholders), echoed on the confirm form.
@@ -1041,11 +1050,13 @@ class JetsonConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         host_default = self._discovery_host
         port_default = self._discovery_port
+        token_default = self._discovery_token
         if user_input is not None:
             host = str(user_input[CONF_HOST])
             port = int(user_input[CONF_PORT])
             token = str(user_input[CONF_TOKEN])
             host_default, port_default = host, port
+            token_default = token
 
             identity, error = await self._async_validate(host, port, token)
             if error is not None:
@@ -1056,7 +1067,7 @@ class JetsonConfigFlow(ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="zeroconf_confirm",
-            data_schema=_zeroconf_schema(host_default, port_default),
+            data_schema=_zeroconf_schema(host_default, port_default, token_default),
             errors=errors,
             description_placeholders={"name": self._discovery_name},
         )

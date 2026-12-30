@@ -25,7 +25,7 @@ Jolt uses one Home Assistant config entry per Jetson or DGX Spark host. Connecti
 | Token | Agent bearer token from the installer. Set by setup, re-authentication, or passed to discovery. |
 | Device ID | Stable device identity and entry `unique_id`. The entry title is `<device name> <ID8>`. |
 
-- **Add / discover** — mDNS discovery (`_jolt._tcp`) fills host and port, then asks for the token. Manual add asks for all three fields.
+- **Add / discover** — mDNS discovery (`_jolt._tcp`) shows a confirmation modal with the discovered device, host, and port prefilled; when the announcement carries a token it is prefilled too, otherwise paste the agent token. An entry is created only after you confirm. Manual add asks for all three fields.
 - **Reconfigure** — changes host, port, and optionally token in place. The agent at the new address must be the same device; a different device must be added separately.
 - **mDNS move** — if a configured device announces a new address and answers with the stored token and same device ID, its host and port update automatically.
 - **Token rotation** — `jolt-agent token --rotate` keeps the old token valid for 10 minutes, giving Home Assistant time to re-authenticate. After that, a rejected token opens a token-only re-authentication dialog.

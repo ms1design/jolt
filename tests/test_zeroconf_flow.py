@@ -151,17 +151,33 @@ async def test_zeroconf_confirm_form_prefilled_and_creates_entry(
     assert entry.data == result["data"]
 
 
-async def test_zeroconf_zero_touch_token_pairs_without_form(
+async def test_zeroconf_announced_token_prefills_form_and_waits_for_confirmation(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """A ``tk`` TXT that validates creates the entry with NO confirm form.
+    """A ``tk`` TXT prefills the confirm form, but never auto-creates an entry.
 
-    The announcement's token is validated exactly like the form path; the
-    created entry is byte-identical to the manual/confirm result.
+    Discovery is unauthenticated network input: the user must see the
+    discovered-device modal and submit it before an entry can inherit the
+    stored LiteLLM credentials. No ping/identity validation runs during
+    discovery itself.
     """
     mock_agent(aioclient_mock, identity_module="NVIDIA Jetson AGX Thor (Developer kit)")
 
     result = await _discover(hass, announcement(token=TOKEN))
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "zeroconf_confirm"
+    assert _schema_defaults(result["data_schema"]) == {
+        CONF_HOST: HOST,
+        CONF_PORT: PORT,
+        CONF_TOKEN: TOKEN,
+    }
+    # Discovery alone must not have contacted the announced host yet.
+    assert aioclient_mock.mock_calls == []
+    assert (
+        hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, DEVICE_ID) is None
+    )
+
+    result = await _confirm(hass, result["flow_id"])
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "NVIDIA Jetson AGX Thor (Developer kit) 3F2A1B9C"
     assert result["data"] == {
@@ -175,18 +191,31 @@ async def test_zeroconf_zero_touch_token_pairs_without_form(
     assert entry.data[CONF_TOKEN] == TOKEN
 
 
-async def test_zeroconf_zero_touch_bad_token_falls_back_to_form(
+async def test_zeroconf_announced_bad_token_prefills_form_and_fails_on_submit(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """A wrong ``tk`` degrades to the confirm form — never a broken entry."""
+    """A wrong ``tk`` is prefilled but validated only when the user submits."""
     mock_agent(aioclient_mock, ping_status=401)
 
     result = await _discover(hass, announcement(token="wrong-token"))
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "zeroconf_confirm"
+    assert _schema_defaults(result["data_schema"]) == {
+        CONF_HOST: HOST,
+        CONF_PORT: PORT,
+        CONF_TOKEN: "wrong-token",
+    }
     # No flow result entry yet; the operator confirms with the real token.
     entry = hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, DEVICE_ID)
     assert entry is None
+
+    result = await _confirm(hass, result["flow_id"], token="wrong-token")
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "zeroconf_confirm"
+    assert result["errors"] == {"base": "invalid_auth"}
+    assert (
+        hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, DEVICE_ID) is None
+    )
 
 
 async def test_zeroconf_missing_id_aborts_mdns_invalid(hass: HomeAssistant) -> None:

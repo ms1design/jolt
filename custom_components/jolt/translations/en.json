@@ -17,7 +17,7 @@
       },
       "zeroconf_confirm": {
         "title": "Confirm Jetson discovery",
-        "description": "jolt-agent announced itself on the network ({name}). Confirm the address and paste the auth token printed by the installer.",
+        "description": "jolt-agent announced itself on the network ({name}). Confirm the discovered device address and token to add it — a token carried in the announcement is prefilled.",
         "data": {
           "host": "Host",
           "port": "Port",

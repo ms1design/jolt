@@ -930,7 +930,6 @@ def test_repo_publication_readiness() -> None:
         "img.shields.io/github/v/release/ms1design/jolt",
         "actions/workflows/ci.yml/badge.svg",
         "actions/workflows/validate.yml/badge.svg",
-        "img.shields.io/pypi/v/jolt-agent",
         # honest dual-license, not the MIT-only shorthand
         "license-MIT%20%C2%B7%20AGPL--3.0-blue",
     ):

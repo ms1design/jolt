@@ -374,11 +374,11 @@ async def test_invalid_identity_json_returns_cannot_connect(
     assert result["errors"] == {"base": "cannot_connect"}
 
 
-async def test_invalid_identity_json_zeroconf_falls_back_to_form(
+async def test_invalid_identity_json_zeroconf_confirm_reports_cannot_connect(
     hass: HomeAssistant,
     aioclient_mock: AiohttpClientMocker,
 ) -> None:
-    """A malformed zero-touch /identity degrades to the confirm form."""
+    """A malformed /identity reported on discovery confirm surfaces cannot_connect."""
     aioclient_mock.get(
         agent_url(PING_ENDPOINT),
         json={"ok": True, "agent": "0.1.0", "device_id": DEVICE_ID},
@@ -405,3 +405,11 @@ async def test_invalid_identity_json_zeroconf_falls_back_to_form(
     )
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "zeroconf_confirm"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_HOST: HOST, CONF_PORT: PORT, CONF_TOKEN: TOKEN},
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "zeroconf_confirm"
+    assert result["errors"] == {"base": "cannot_connect"}

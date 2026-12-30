@@ -242,9 +242,9 @@ else
     bad "--version reaches avahi TXT fw="
 fi
 if grep -qF "<txt-record>tk=DEADBEEF</txt-record>" <<<"$BYO"; then
-    ok "--token reaches avahi TXT tk= (zero-touch pairing)"
+    ok "--token reaches avahi TXT tk= (discovery confirmation)"
 else
-    bad "--token reaches avahi TXT tk= (zero-touch pairing)"
+    bad "--token reaches avahi TXT tk= (discovery confirmation)"
 fi
 
 UNINST="$(run_dry "$(new_prefix)" --uninstall)"

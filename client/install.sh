@@ -888,7 +888,7 @@ install_mdns() {
     render_avahi "$rendered"
     emit_file "$AVAHI_DST" 0644 "$rendered"
     # Agent-writable: the daemon re-renders the file at every start (and
-    # after a token rotation) to keep the announcement — zero-touch ``tk``
+    # after a token rotation) to keep the announcement — discovery ``tk``
     # included — in sync with its state. Root-owned 0644 in a root dir
     # would silence that update (the agent's best-effort write warns and
     # keeps the stale installer render).

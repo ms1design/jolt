@@ -166,6 +166,7 @@ class SSETransport:
         identity_refresh: Callable[[], Awaitable[None]] | None = None,
         options_refresh: Callable[[], Awaitable[None]] | None = None,
         sections: str | None = None,
+        connect_timeout: float = TIMEOUT_CONNECT_SECONDS,
         warner: SectionErrorWarner | None = None,
     ) -> None:
         """Bind the stream endpoint, the poll fallback surface, and hooks."""
@@ -175,6 +176,7 @@ class SSETransport:
         self._base_url = f"http://{host}:{port}"
         self._headers = {"Authorization": f"Bearer {token}"}
         self._stream_interval = stream_interval
+        self._connect_timeout = connect_timeout
         self._sections = sections
         self._identity_refresh = identity_refresh
         self._options_refresh = options_refresh
@@ -365,7 +367,7 @@ class SSETransport:
             headers["Last-Event-ID"] = self._last_event_id
         self._reset_payload_state()  # new connection starts from a full frame
         timeout = aiohttp.ClientTimeout(
-            connect=TIMEOUT_CONNECT_SECONDS,
+            connect=self._connect_timeout,
             total=None,  # a live stream must not hit the response timeout
             sock_read=AVAILABILITY_MULTIPLIER * self._stream_interval,
         )

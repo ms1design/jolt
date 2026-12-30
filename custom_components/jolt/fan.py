@@ -36,8 +36,9 @@ from .control import (
     JetsonControlEntity,
     JetsonControlPanel,
     PendingControl,
+    async_purge_control_entities,
+    enabled_controls,
     get_control_panel,
-    offered_controls,
     resolve_capabilities,
 )
 from .coordinator import JetsonCoordinator
@@ -358,12 +359,26 @@ def _add_control_fans(
 async def _build(ctx: PlatformContext) -> None:
     """Build the fan entities (capability-gated)."""
     caps = resolve_capabilities(ctx.runtime)
-    if "fan" not in offered_controls(caps):
+    if "fan" not in enabled_controls(caps, ctx.entry.options):
         # DGX Spark: EC-owned fans, no control — monitoring-only entities
         # from the flat tach/PWM lists (one per fan channel).
         if caps.get("family") != FAMILY_DGX_SPARK:
+            async_purge_control_entities(
+                ctx.hass,
+                ctx.entry,
+                ctx.device_id,
+                "fan",
+                prefixes=("fan",),
+            )
             return
         if "fan" not in (caps.get("controls") or []):
+            async_purge_control_entities(
+                ctx.hass,
+                ctx.entry,
+                ctx.device_id,
+                "fan",
+                prefixes=("fan",),
+            )
             return
 
         def _spark_records() -> list[FanRecord]:

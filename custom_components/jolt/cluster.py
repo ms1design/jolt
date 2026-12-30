@@ -64,7 +64,6 @@ from homeassistant.helpers.event import async_call_later
 from .const import (
     CLUSTER_DEVICE_PREFIX,
     CONF_CLUSTER_GROUP,
-    CONF_CONTROLS_DISABLED,
     DOMAIN,
 )
 from .coordinator import JetsonCoordinator
@@ -1987,13 +1986,14 @@ class ClusterButton(ClusterEntity, ButtonEntity):
         for member in self._group.members.values():
             title = member.title
             try:
-                disabled = member.entry.options.get(CONF_CONTROLS_DISABLED, ())
-                if isinstance(disabled, (list, tuple)) and "power" in disabled:
-                    results[title] = {"status": "skipped"}
-                    continue
                 # Local import: control imports the package __init__ — a
                 # module-level edge here would close the init→cluster→control circle.
-                from .control import get_control_panel
+                from .control import control_family_enabled, get_control_panel
+
+                family = "suspend" if self._action == "suspend" else "power"
+                if not control_family_enabled(member.entry.options, family):
+                    results[title] = {"status": "skipped"}
+                    continue
 
                 panel = get_control_panel(self._group._hass, member.entry)
                 outcome = await panel.async_send("power", {"action": self._action})
@@ -2011,25 +2011,52 @@ class ClusterButton(ClusterEntity, ButtonEntity):
 def _cluster_button_entities(
     group: ClusterGroup, _snapshot: ClusterSnapshot
 ) -> dict[str, ClusterEntity]:
-    """The cluster control trio — present while the group is formed."""
-    entities = (
-        ClusterButton(
-            group,
-            "restart",
-            "restart",
-            name="restart",
-            device_class=ButtonDeviceClass.RESTART,
-        ),
-        ClusterButton(group, "shutdown", "poweroff", name="shutdown", icon="mdi:power"),
-        ClusterButton(
-            group,
-            "suspend",
-            "suspend",
-            name="suspend",
-            icon="mdi:power-sleep",
-            disabled_by_default=True,
-        ),
-    )
+    """Cluster power actions — present when at least one member exposes them.
+
+    Member entries opt out through ``controls_enable`` / the ``power`` and
+    ``suspend`` overrides; when no member allows a family the matching
+    cluster button is not created (and the registry sync removes it).
+    """
+    from .control import control_family_enabled
+
+    def _allows(action: str) -> bool:
+        family = "suspend" if action == "suspend" else "power"
+        return any(
+            control_family_enabled(member.entry.options, family)
+            for member in group.members.values()
+        )
+
+    entities: list[ClusterButton] = []
+    if _allows("restart"):
+        entities.extend(
+            [
+                ClusterButton(
+                    group,
+                    "restart",
+                    "restart",
+                    name="restart",
+                    device_class=ButtonDeviceClass.RESTART,
+                ),
+                ClusterButton(
+                    group,
+                    "shutdown",
+                    "poweroff",
+                    name="shutdown",
+                    icon="mdi:power",
+                ),
+            ]
+        )
+    if _allows("suspend"):
+        entities.append(
+            ClusterButton(
+                group,
+                "suspend",
+                "suspend",
+                name="suspend",
+                icon="mdi:power-sleep",
+                disabled_by_default=True,
+            )
+        )
     return {
         str(entity.unique_id): entity  # ClusterEntity always derives one
         for entity in entities

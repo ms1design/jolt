@@ -34,6 +34,8 @@ from homeassistant.const import PERCENTAGE, EntityCategory
 from . import JetsonRuntimeData
 from .control import (
     JetsonControlEntity,
+    async_purge_control_entities,
+    controls_enabled,
     get_control_panel,
     resolve_capabilities,
 )
@@ -104,7 +106,16 @@ def _add_scaling_entity(ctx: PlatformContext) -> None:
 
 async def _build(ctx: PlatformContext) -> None:
     """Build the Ⓓ GPU-scaling number (capability + telemetry gated)."""
-    if not _gpu_scaling_offered(resolve_capabilities(ctx.runtime)):
+    if not _gpu_scaling_offered(resolve_capabilities(ctx.runtime)) or not (
+        controls_enabled(ctx.entry.options)
+    ):
+        async_purge_control_entities(
+            ctx.hass,
+            ctx.entry,
+            ctx.device_id,
+            "number",
+            suffixes=("gpu_scaling_3d",),
+        )
         return
     after_snapshot(
         ctx,

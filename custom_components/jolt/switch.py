@@ -29,8 +29,9 @@ from .api import AgentAuthError, AgentHttpError, AgentPayloadError, JetsonApi
 from .control import (
     JetsonControlEntity,
     JetsonControlPanel,
+    async_purge_control_entities,
+    enabled_controls,
     get_control_panel,
-    offered_controls,
     resolve_capabilities,
 )
 from .coordinator import JetsonCoordinator
@@ -333,7 +334,14 @@ def _schedule_boot_flag_refresh(
 async def _build(ctx: PlatformContext) -> None:
     """Build the JetsonClocks switches (capability-gated)."""
     capabilities = resolve_capabilities(ctx.runtime)
-    if "jetson_clocks" not in offered_controls(capabilities):
+    if "jetson_clocks" not in enabled_controls(capabilities, ctx.entry.options):
+        async_purge_control_entities(
+            ctx.hass,
+            ctx.entry,
+            ctx.device_id,
+            "switch",
+            suffixes=("jetson_clocks_switch", "jetson_clocks_on_boot"),
+        )
         return
     panel = get_control_panel(ctx.hass, ctx.entry)
     boot_switch = JetsonClocksOnBootSwitch(

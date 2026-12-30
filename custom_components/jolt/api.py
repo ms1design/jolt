@@ -1,14 +1,16 @@
 """Authed HTTP client for one Jetson agent — API v1.
 
-Owns the request timeout contract (connect 5 s / response 10 s) and the
-per-entry client session: exactly ONE session per config entry, created from
-``async_setup_entry`` and closed by HA's auto-cleanup on unload. Transports
+Owns the request timeout contract (options-resolved, defaults connect 5 s /
+response 10 s) and the per-entry client session: exactly ONE session per
+config entry, created from ``async_setup_entry`` and closed by HA's
+auto-cleanup on unload. Transports
 (``transport_poll``, ``transport_sse``) issue requests through
 ``JetsonApi`` and never touch the session themselves — reuse, don't duplicate.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import Any, Protocol, runtime_checkable
 
@@ -18,6 +20,10 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
 from .const import (
     API_V1_PREFIX,
+    CONF_TIMEOUT_CONNECT,
+    CONF_TIMEOUT_RESPONSE,
+    MAX_REQUEST_TIMEOUT_SECONDS,
+    MIN_REQUEST_TIMEOUT_SECONDS,
     SERVICES_ENDPOINT,
     SERVICES_OPTIONS_ENDPOINT,
     TIMEOUT_CONNECT_SECONDS,
@@ -59,13 +65,44 @@ class AgentApi(Protocol):
         ...
 
 
-def create_agent_session(hass: HomeAssistant) -> aiohttp.ClientSession:
-    """Create the entry's client session with the API v1 timeout contract.
+def _timeout_seconds(options: Mapping[str, Any], key: str, default: float) -> float:
+    """Resolve one timeout option, clamped into the documented 1–60 s band."""
+    raw = options.get(key, default)
+    try:
+        value = float(raw)
+    except OverflowError, TypeError, ValueError:
+        return default
+    if not math.isfinite(value):
+        return default
+    return max(MIN_REQUEST_TIMEOUT_SECONDS, min(MAX_REQUEST_TIMEOUT_SECONDS, value))
+
+
+def resolve_request_timeout(options: Mapping[str, Any]) -> aiohttp.ClientTimeout:
+    """Build the entry's request timeout from the options (clamped)."""
+    return aiohttp.ClientTimeout(
+        connect=_timeout_seconds(
+            options, CONF_TIMEOUT_CONNECT, TIMEOUT_CONNECT_SECONDS
+        ),
+        total=_timeout_seconds(
+            options, CONF_TIMEOUT_RESPONSE, TIMEOUT_RESPONSE_SECONDS
+        ),
+    )
+
+
+def resolve_connect_timeout(options: Mapping[str, Any]) -> float:
+    """Resolve only the connect timeout option (for long-lived streams)."""
+    return _timeout_seconds(options, CONF_TIMEOUT_CONNECT, TIMEOUT_CONNECT_SECONDS)
+
+
+def create_agent_session(
+    hass: HomeAssistant, *, timeout: aiohttp.ClientTimeout | None = None
+) -> aiohttp.ClientSession:
+    """Create the entry's client session with the resolved timeout contract.
 
     ``auto_cleanup`` is HA's contract: the session closes when the entry
     unloads — transports must never close it themselves.
     """
-    return async_create_clientsession(hass, timeout=API_TIMEOUT)
+    return async_create_clientsession(hass, timeout=timeout or API_TIMEOUT)
 
 
 class JetsonApi:

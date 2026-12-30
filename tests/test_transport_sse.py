@@ -28,6 +28,7 @@ from custom_components.jolt.const import (
     CONF_MODE,
     CONF_STREAM_INTERVAL,
     CONF_TELEMETRY_SECTIONS,
+    CONF_TIMEOUT_CONNECT,
     DOMAIN,
     MODE_POLL,
     MODE_SSE,
@@ -1012,3 +1013,38 @@ async def test_bad_delta_forces_reconnect_and_full_keyframe_heals(
         assert transport.reconnect_count >= 1
     finally:
         await transport.stop()
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ({}, 5.0),
+        ({CONF_TIMEOUT_CONNECT: 12}, 12.0),
+        ({CONF_TIMEOUT_CONNECT: 0.5}, 1.0),
+        ({CONF_TIMEOUT_CONNECT: 120}, 60.0),
+        ({CONF_TIMEOUT_CONNECT: "junk"}, 5.0),
+    ],
+)
+async def test_factory_threads_connect_timeout(
+    options: dict[str, Any],
+    expected: float,
+    agent_server: FakeAgentServer,
+    session: aiohttp.ClientSession,
+) -> None:
+    """The SSE transport receives the resolved connect timeout option."""
+    entry = MockConfigEntry(domain=DOMAIN, options=dict(options))
+    api = JetsonApi(
+        session=session, host="127.0.0.1", port=agent_server.port, token=TOKEN
+    )
+    transport = create_transport(
+        entry,
+        api,
+        reauth=AsyncMock(),
+        session=session,
+        host="127.0.0.1",
+        port=agent_server.port,
+        token=TOKEN,
+    )
+    assert isinstance(transport, SSETransport)
+    assert transport._connect_timeout == expected  # noqa: SLF001 — wiring check
+    await transport.stop()

@@ -4,6 +4,7 @@ reload picking up a mode switch, and cluster actions through the cluster paths."
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -752,3 +753,54 @@ async def test_options_save_huge_port_does_not_raise(
     await settings.async_load()
     assert settings.data.get("port") is None  # untouched (huge port ignored)
     assert new_result["data"][CONF_LITELLM_PORT] == 8080  # override rides through
+
+
+async def test_options_timeout_and_log_level_apply_on_reload(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Configured timeouts and log level reach the live runtime after save."""
+    from custom_components.jolt import api as api_module
+
+    captured: list[Any] = []
+    real_create = api_module.async_create_clientsession
+
+    def _capture(hass: HomeAssistant, *args: Any, **kwargs: Any) -> Any:
+        if "timeout" in kwargs:
+            captured.append(kwargs["timeout"])
+        return real_create(hass, *args, **kwargs)
+
+    monkeypatch.setattr(api_module, "async_create_clientsession", _capture)
+    mock_agent(aioclient_mock)
+    aioclient_mock.get(STATUS_URL, json=valid_status_payload())
+    entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA, unique_id=DEVICE_ID)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+    logger = logging.getLogger("custom_components.jolt")
+    previous_level = logger.level
+    try:
+        result = await _open_options(hass, entry)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {
+                "advanced": {
+                    CONF_TIMEOUT_CONNECT: 12.0,
+                    CONF_TIMEOUT_RESPONSE: 25.0,
+                    CONF_LOG_LEVEL: "debug",
+                }
+            },
+        )
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+
+        assert entry.state is ConfigEntryState.LOADED
+        timeout = captured[-1]
+        assert timeout.connect == 12.0
+        assert timeout.total == 25.0
+        assert logger.level == logging.DEBUG
+    finally:
+        logger.setLevel(previous_level)

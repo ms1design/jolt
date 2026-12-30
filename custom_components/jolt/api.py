@@ -1,9 +1,9 @@
 """Authed HTTP client for one Jetson agent — API v1.
 
-Owns the request timeout contract (options-resolved, defaults connect 5 s /
-response 10 s) and the per-entry client session: exactly ONE session per
-config entry, created from ``async_setup_entry`` and closed by HA's
-auto-cleanup on unload. Transports
+Owns the request timeout contract (agent requests use the options-resolved
+timeout, defaults connect 5 s / response 10 s) and the per-entry client
+session: exactly ONE session per config entry, created from
+``async_setup_entry`` and closed by HA's auto-cleanup on unload. Transports
 (``transport_poll``, ``transport_sse``) issue requests through
 ``JetsonApi`` and never touch the session themselves — reuse, don't duplicate.
 """
@@ -94,15 +94,16 @@ def resolve_connect_timeout(options: Mapping[str, Any]) -> float:
     return _timeout_seconds(options, CONF_TIMEOUT_CONNECT, TIMEOUT_CONNECT_SECONDS)
 
 
-def create_agent_session(
-    hass: HomeAssistant, *, timeout: aiohttp.ClientTimeout | None = None
-) -> aiohttp.ClientSession:
-    """Create the entry's client session with the resolved timeout contract.
+def create_agent_session(hass: HomeAssistant) -> aiohttp.ClientSession:
+    """Create the entry's client session with the default session timeout.
 
-    ``auto_cleanup`` is HA's contract: the session closes when the entry
-    unloads — transports must never close it themselves.
+    Agent requests pass the options-resolved timeout explicitly per call, so
+    the option never changes the timeout of non-agent requests sharing this
+    session (ECB FX, release manifest). ``auto_cleanup`` is HA's contract:
+    the session closes when the entry unloads — transports must never close
+    it themselves.
     """
-    return async_create_clientsession(hass, timeout=timeout or API_TIMEOUT)
+    return async_create_clientsession(hass, timeout=API_TIMEOUT)
 
 
 class JetsonApi:
@@ -115,10 +116,12 @@ class JetsonApi:
         host: str,
         port: int,
         token: str,
+        timeout: aiohttp.ClientTimeout | None = None,
     ) -> None:
         self._session = session
         self._base_url = f"http://{host}:{port}"
         self._headers = {"Authorization": f"Bearer {token}"}
+        self._timeout = timeout or API_TIMEOUT
 
     async def get_json(
         self, path: str, *, params: Mapping[str, str] | None = None
@@ -134,7 +137,10 @@ class JetsonApi:
         retry classification.
         """
         async with self._session.get(
-            f"{self._base_url}{path}", headers=self._headers, params=params
+            f"{self._base_url}{path}",
+            headers=self._headers,
+            params=params,
+            timeout=self._timeout,
         ) as resp:
             if resp.status == 401:
                 raise AgentAuthError(
@@ -170,6 +176,7 @@ class JetsonApi:
             f"{self._base_url}{SERVICES_OPTIONS_ENDPOINT}",
             headers=self._headers,
             json=dict(payload),
+            timeout=self._timeout,
         ) as resp:
             if resp.status == 401:
                 raise AgentAuthError(
@@ -219,6 +226,7 @@ class JetsonApi:
             f"{self._base_url}{API_V1_PREFIX}/control/{control}",
             headers=self._headers,
             json=dict(payload),
+            timeout=self._timeout,
         ) as resp:
             if resp.status == 401:
                 raise AgentAuthError(
@@ -257,6 +265,7 @@ class JetsonApi:
             f"{self._base_url}{UPGRADE_ENDPOINT}",
             headers=self._headers,
             json=dict(payload),
+            timeout=self._timeout,
         ) as resp:
             if resp.status == 401:
                 raise AgentAuthError(

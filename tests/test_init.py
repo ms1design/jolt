@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.config_entries import ConfigEntryState
@@ -11,11 +13,15 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.jolt import (
     JetsonApi,
+    apply_log_level,
     async_trigger_reauth,
     get_runtime_data,
+    release_log_level,
+    resolve_log_level,
 )
 from custom_components.jolt.const import (
     CONF_DEVICE_ID,
+    CONF_LOG_LEVEL,
     CONF_MODE,
     DOMAIN,
     MODE_POLL,
@@ -92,3 +98,37 @@ async def test_reauth_hook_starts_flow(hass: HomeAssistant) -> None:
     assert len(flows) == 1
     assert flows[0]["context"]["source"] == "reauth"
     assert flows[0]["step_id"] == "reauth_confirm"
+
+
+def test_resolve_log_level_valid_and_invalid() -> None:
+    """Known choices resolve; absent/invalid leave HA's logger untouched."""
+    assert resolve_log_level({}) is None
+    assert resolve_log_level({CONF_LOG_LEVEL: "debug"}) == logging.DEBUG
+    assert resolve_log_level({CONF_LOG_LEVEL: "INFO"}) == logging.INFO
+    assert resolve_log_level({CONF_LOG_LEVEL: "verbose"}) is None
+
+
+def test_log_level_multi_entry_most_verbose_and_restore(
+    hass: HomeAssistant,
+) -> None:
+    """Multiple entries share one logger deterministically; unload restores."""
+    logger = logging.getLogger("custom_components.jolt")
+    previous = logger.level
+    try:
+        logger.setLevel(logging.WARNING)
+        entry_debug = SimpleNamespace(
+            entry_id="entry-debug", options={CONF_LOG_LEVEL: "debug"}
+        )
+        entry_info = SimpleNamespace(
+            entry_id="entry-info", options={CONF_LOG_LEVEL: "info"}
+        )
+        apply_log_level(hass, entry_debug)  # type: ignore[arg-type]
+        assert logger.level == logging.DEBUG
+        apply_log_level(hass, entry_info)  # type: ignore[arg-type]
+        assert logger.level == logging.DEBUG  # most verbose wins
+        release_log_level(hass, "entry-debug")
+        assert logger.level == logging.INFO
+        release_log_level(hass, "entry-info")
+        assert logger.level == logging.WARNING  # baseline restored
+    finally:
+        logger.setLevel(previous)

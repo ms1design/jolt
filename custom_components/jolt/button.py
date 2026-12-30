@@ -24,6 +24,7 @@ from .control import (
     JetsonControlEntity,
     JetsonControlPanel,
     async_purge_control_entities,
+    control_family_enabled,
     enabled_controls,
     get_control_panel,
     resolve_capabilities,
@@ -146,7 +147,7 @@ async def _build(ctx: PlatformContext) -> None:
             ("shutdown", "power"),
             ("suspend", "suspend"),
         )
-        if family not in offered
+        if not control_family_enabled(ctx.entry.options, family)
     ]
     if hidden:
         async_purge_control_entities(

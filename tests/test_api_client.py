@@ -215,3 +215,50 @@ def test_resolve_request_timeout_clamps_options(
     assert timeout.connect == connect
     assert timeout.total == total
     assert resolve_connect_timeout(options) == connect
+
+
+class _FakeResponse:
+    """Minimal aiohttp response context manager for timeout inspection."""
+
+    status = 200
+
+    async def json(self) -> dict:
+        return {"ok": True}
+
+    async def __aenter__(self) -> "_FakeResponse":
+        return self
+
+    async def __aexit__(self, *_exc: object) -> bool:
+        return False
+
+
+class _FakeSession:
+    """Captures the per-request timeout kwarg passed by JetsonApi."""
+
+    def __init__(self) -> None:
+        self.timeouts: list[aiohttp.ClientTimeout | None] = []
+
+    def get(self, *_args: object, **kwargs: object) -> _FakeResponse:
+        self.timeouts.append(kwargs.get("timeout"))
+        return _FakeResponse()
+
+    def post(self, *_args: object, **kwargs: object) -> _FakeResponse:
+        self.timeouts.append(kwargs.get("timeout"))
+        return _FakeResponse()
+
+
+async def test_api_passes_configured_timeout_per_request(hass: HomeAssistant) -> None:
+    """Configured agent timeout is sent explicitly on each request."""
+    timeout = aiohttp.ClientTimeout(connect=12.0, total=25.0)
+    session = _FakeSession()
+    api = JetsonApi(
+        session=session,  # type: ignore[arg-type]
+        host="1.2.3.4",
+        port=8720,
+        token="t",
+        timeout=timeout,
+    )
+    await api.get_json("/api/v1/x")
+    await api.post_services_options({})
+    await api.get_control_state("jetson_clocks")
+    assert session.timeouts == [timeout, timeout, timeout]

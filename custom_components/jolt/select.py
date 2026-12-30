@@ -34,6 +34,7 @@ from .control import (
     NvpModelMode,
     PendingControl,
     async_purge_control_entities,
+    control_family_enabled,
     enabled_controls,
     get_control_panel,
     gpu_clock_presets,
@@ -285,7 +286,7 @@ async def _build(ctx: PlatformContext) -> None:
             ("power_mode", "nvpmodel"),
             ("gpu_clock", "gpu_clock"),
         )
-        if family not in offered
+        if not control_family_enabled(ctx.entry.options, family)
     ]
     if hidden:
         async_purge_control_entities(

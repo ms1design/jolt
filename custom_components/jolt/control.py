@@ -375,6 +375,7 @@ def get_control_panel(hass: HomeAssistant, entry: ConfigEntry) -> JetsonControlP
                 host=runtime.host,
                 port=runtime.port,
                 token=runtime.token,
+                timeout=runtime.request_timeout,
             ),
             hass=hass,
             device_id=runtime.device_id,

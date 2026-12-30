@@ -104,8 +104,8 @@ A device can join a cluster only when an eligible peer exists in both directions
 | `interval` | `5` s (2–3600) | Poll cadence in `poll` mode. |
 | `stream_interval` | `2` s (1–60) | Stream cadence in `sse` mode. |
 | `timeout_connect` / `timeout_response` | `5` s / `10` s (1–60) | Agent HTTP connection timeout and full-response timeout. Applied to agent requests, LiteLLM pricing requests, and the SSE connect timeout after reload. |
-| `log_level` | `info` | Verbosity of the `custom_components.jolt` logger when stored in the options (`debug`, `info`, `warning`, `error`, `critical`). Leaves Home Assistant's own logger configuration untouched when absent. |
-| `controls_disabled` | empty | Hide selected control families: `power`, `drop_caches`, `nvpmodel`, `jetson_clocks`, `fan`, `suspend`, `gpu_clock`. Applies to device controls and cluster power actions. |
+| `log_level` | `info` | Verbosity of the `custom_components.jolt` logger (`debug`, `info`, `warning`, `error`, `critical`). With multiple loaded entries the most verbose configured level wins; when no entry configures it, Home Assistant's own logger configuration is left untouched. |
+| `controls_disabled` | empty | Hide selected control families: `power`, `drop_caches`, `nvpmodel`, `jetson_clocks`, `fan`, `suspend`, `gpu_clock`, `gpu_scaling_3d`. Applies to device controls and cluster power actions. |
 | `cluster_force_solo` | action | Leave the current cluster on every member. |
 
 ## Applying changes

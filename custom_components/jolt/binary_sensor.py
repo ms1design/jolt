@@ -34,6 +34,7 @@ from .cluster import (
 from .control import (
     JetsonControlPanel,
     async_purge_control_entities,
+    control_family_enabled,
     enabled_controls,
     get_control_panel,
     resolve_capabilities,
@@ -261,7 +262,10 @@ async def _build(ctx: PlatformContext) -> None:
     ctx.entry.async_on_unload(cluster_sync.disable)
     # The reboot flag only exists when nvpmodel is offered(no
     # nvpmodel on DGX OS / unknown boards ⇒ nothing can ever set it).
-    if "nvpmodel" not in enabled_controls(capabilities, ctx.entry.options):
+    nvpmodel_enabled = "nvpmodel" in enabled_controls(capabilities, ctx.entry.options)
+    if not nvpmodel_enabled and not control_family_enabled(
+        ctx.entry.options, "nvpmodel"
+    ):
         async_purge_control_entities(
             ctx.hass,
             ctx.entry,
@@ -269,7 +273,7 @@ async def _build(ctx: PlatformContext) -> None:
             "binary_sensor",
             suffixes=("reboot_required",),
         )
-    if "nvpmodel" in enabled_controls(capabilities, ctx.entry.options):
+    if nvpmodel_enabled:
         panel = get_control_panel(ctx.hass, ctx.entry)
         reboot_required = RebootRequiredBinarySensor(
             ctx.coordinator,

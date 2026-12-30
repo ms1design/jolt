@@ -664,6 +664,7 @@ async def _build(ctx: PlatformContext) -> None:
         host=runtime.host,
         port=runtime.port,
         token=runtime.token,
+        timeout=runtime.request_timeout,
     )
     ctx.add_entities(
         [JetsonAgentUpdate(ctx.hass, ctx.entry, runtime, api, **ctx.entity_kwargs())]

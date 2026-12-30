@@ -182,8 +182,9 @@ DEFAULT_TELEMETRY_SECTIONS: tuple[str, ...] = tuple(
 )
 
 # Controls — consumer: the control platforms' expose
-# gate). Families mirror ``control.offered_controls`` names; the live
-# capability gate stays authoritative.
+# gate). Families mirror ``control.offered_controls`` names plus the writable
+# ``gpu_scaling_3d`` number control; the live capability gate stays
+# authoritative.
 CONF_CONTROLS_ENABLE = "controls_enable"
 CONF_CONTROLS_DISABLED = "controls_disabled"
 CONTROL_FAMILIES: tuple[str, ...] = (
@@ -194,6 +195,7 @@ CONTROL_FAMILIES: tuple[str, ...] = (
     "fan",
     "suspend",
     "gpu_clock",
+    "gpu_scaling_3d",
 )
 
 # Services scan: the on/off switch — consumed by ``__init__``: a
